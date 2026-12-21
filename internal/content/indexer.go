@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -479,7 +480,9 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 		return DocVersion{}, DocPage{}, err
 	}
 	meta, body := parseFrontmatter(string(raw))
-	html, toc, title, excerpt, err := render.RenderMarkdown(body)
+	html, toc, title, excerpt, err := render.RenderMarkdownWithLinks(body, func(destination string) string {
+		return resolveDocLink(docsRoot, absolutePath, destination)
+	})
 	if err != nil {
 		return DocVersion{}, DocPage{}, err
 	}
@@ -510,6 +513,31 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 		},
 	}
 	return version, page, nil
+}
+
+// resolveDocLink maps only existing source documents to their exported routes.
+func resolveDocLink(docsRoot, source, destination string) string {
+	u, err := url.Parse(destination)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || strings.HasPrefix(u.Path, "/") || !isMarkdown(u.Path) {
+		return destination
+	}
+	target := filepath.Clean(filepath.Join(filepath.Dir(source), filepath.FromSlash(u.Path)))
+	rel, err := filepath.Rel(docsRoot, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return destination
+	}
+	parts := strings.SplitN(filepath.ToSlash(rel), "/", 2)
+	if len(parts) != 2 || parts[0] == "en" || parts[0] == "zh" || strings.HasPrefix(parts[0], ".") {
+		return destination
+	}
+	raw, err := os.ReadFile(target)
+	if err != nil {
+		return destination
+	}
+	meta, _ := parseFrontmatter(string(raw))
+	u.Path = "/docs/" + parts[0] + "/" + pickString(meta, "slug", docSlug(parts[1]), "overview")
+	u.RawPath = ""
+	return u.String()
 }
 
 func buildBlogPost(contentRoot, absolutePath string) (BlogPost, error) {

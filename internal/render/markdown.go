@@ -7,9 +7,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
 )
 
 type TOCItem struct {
@@ -30,8 +32,23 @@ var markdown = goldmark.New(
 )
 
 func RenderMarkdown(source string) (string, []TOCItem, string, string, error) {
+	return RenderMarkdownWithLinks(source, nil)
+}
+
+// RenderMarkdownWithLinks rewrites Markdown link destinations without changing code examples.
+func RenderMarkdownWithLinks(source string, resolve func(string) string) (string, []TOCItem, string, string, error) {
 	var buf bytes.Buffer
-	if err := markdown.Convert([]byte(source), &buf); err != nil {
+	input := []byte(source)
+	doc := markdown.Parser().Parse(text.NewReader(input))
+	if resolve != nil {
+		_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+			if link, ok := n.(*ast.Link); ok && entering {
+				link.Destination = []byte(resolve(string(link.Destination)))
+			}
+			return ast.WalkContinue, nil
+		})
+	}
+	if err := markdown.Renderer().Render(&buf, input, doc); err != nil {
 		return "", nil, "", "", err
 	}
 
