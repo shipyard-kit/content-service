@@ -3,8 +3,26 @@ package content
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestDocLinksUseExistingSourceDocumentRoutes(t *testing.T) {
+	repo := t.TempDir()
+	writeIndexerFile(t, filepath.Join(repo, "docs", "accounts", "Runbook", "README.md"), "# Runbook\n\n[bootstrap](./bootstrap.md?view=1#setup) [other](../../guide/target.md) [missing](missing.md) [web](https://example.com/a.md)\n\n`[code](./bootstrap.md)`")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "accounts", "Runbook", "bootstrap.md"), "# Bootstrap")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "guide", "target.md"), "---\nslug: custom-route\n---\n# Target")
+	snapshot, err := NewIndexer(repo).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := snapshot.PagesByKey[pageKey("accounts", "Runbook")]
+	for _, want := range []string{`href="/docs/accounts/Runbook/bootstrap?view=1#setup"`, `href="/docs/guide/custom-route"`, `href="missing.md"`, `href="https://example.com/a.md"`, `<code>[code](./bootstrap.md)</code>`} {
+		if !strings.Contains(page.Version.HTML, want) {
+			t.Errorf("missing %s in %s", want, page.Version.HTML)
+		}
+	}
+}
 
 func TestBuildCreatesStableSourceHashes(t *testing.T) {
 	repo := t.TempDir()
