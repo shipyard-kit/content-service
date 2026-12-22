@@ -15,17 +15,23 @@ edge_headers() {
 check_redirect() {
   local url="$1" expected_location="$2" headers
   headers="$(curl -fsSI --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$url")"
-  grep -q '^HTTP/[^ ]* 301' <<<"$headers" || { echo "Expected 301 for $url" >&2; return 1; }
+  grep -qE '^HTTP/[^ ]* (301|308)' <<<"$headers" || { echo "Expected 301/308 for $url" >&2; return 1; }
   tr -d '\r' <<<"$headers" | grep -ixq "location: ${expected_location}" || { echo "Unexpected location for $url (expected ${expected_location})" >&2; return 1; }
+}
+check_not_found() {
+  local url="$1" code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 2 --max-time 15 "$url")"
+  [[ "$code" == "404" ]] || { echo "Expected 404 for removed route $url, got HTTP $code" >&2; return 1; }
 }
 
 health="$(curl -fsS --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$worker/healthz")"
 grep -q '"runtime":"cloudflare-worker"' <<<"$health"
-for origin in "$worker" https://xworktech.com https://console.svc.plus; do
+for origin in "$worker" https://xworktech.com; do
   for route in /docs/ /docs/index.md /docs/llms.txt /docs/sitemap.xml /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt /ebooks/ /ebooks/index.md /ebooks/llms.txt "$history" "$bilingual" "${bilingual}index.md"; do
     edge_headers "$origin$route"
   done
   check_redirect "$origin/blog" "/blogs/"
+  check_not_found "$origin/docs/ebooks"
   # The filenames come from the validated production bundle, including the hashes.
   for pattern in 'css/*.css' 'js/*.js' 'offline-search-index.*.json'; do
     while IFS= read -r file; do
@@ -34,3 +40,9 @@ for origin in "$worker" https://xworktech.com https://console.svc.plus; do
   done
   printf '%s passed content edge checks\n' "$origin"
 done
+
+# console.svc.plus permanently redirects public content paths to primary host xworktech.com (gitops#1265).
+for route in /docs/ /blogs/ /ebooks/; do
+  check_redirect "https://console.svc.plus${route}" "https://xworktech.com${route}"
+done
+printf 'https://console.svc.plus passed canonical redirect checks\n'
