@@ -14,7 +14,6 @@ The legacy long-running Go HTTP server (`docs-svc`), Docker/Cloud Run pipelines,
 
 Legacy redirects:
 - `/blog`, `/blog/*` → `301 /blogs/`, `/blogs/*`
-- `/docs/ebooks`, `/docs/ebooks/*` → `301 /ebooks/`
 
 ## GitOps Event Flow
 

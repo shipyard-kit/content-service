@@ -29,19 +29,6 @@ test("GET /blog and /blog/* return 301 redirects to /blogs/ and /blogs/*", async
   assert.equal(slugRedirect.headers.get("location"), "/blogs/hello-world/?lang=zh");
 });
 
-test("GET /docs/ebooks and /docs/ebooks/* return 301 redirects to /ebooks/", async () => {
-  const app = createApp({ cache: null });
-
-  const rootRedirect = await app.request("https://console.svc.plus/docs/ebooks");
-  assert.equal(rootRedirect.status, 301);
-  assert.equal(rootRedirect.headers.get("location"), "/ebooks/");
-  assert.equal(rootRedirect.headers.get("x-content-edge"), "cf-worker-redirect");
-
-  const subRedirect = await app.request("https://xworktech.com/docs/ebooks/foo?ref=1");
-  assert.equal(subRedirect.status, 301);
-  assert.equal(subRedirect.headers.get("location"), "/ebooks/?ref=1");
-});
-
 test("GET /docs/*, /blogs/*, and /ebooks/* serve static HTML from Cloudflare Pages", async () => {
   const seenUrls: string[] = [];
   const app = createApp({

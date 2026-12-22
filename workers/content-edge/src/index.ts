@@ -139,19 +139,9 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     return redirect(`${cleanPath === "/blogs" ? "/blogs/" : cleanPath}${reqUrl.search}`);
   };
 
-  const handleEbooksLegacyRedirect = (c: Context<{ Bindings: ContentEdgeEnv }>) => {
-    const reqUrl = new URL(c.req.url);
-    return redirect(`/ebooks/${reqUrl.search}`, 301);
-  };
-
   app.on(["GET", "HEAD"], "/blog", (c) => handleBlogRedirect(c));
   app.on(["GET", "HEAD"], "/blog/", (c) => handleBlogRedirect(c));
   app.on(["GET", "HEAD"], "/blog/*", (c) => handleBlogRedirect(c));
-
-  // Register legacy /docs/ebooks redirects before /docs/* so they always resolve to /ebooks/.
-  app.on(["GET", "HEAD"], "/docs/ebooks", (c) => handleEbooksLegacyRedirect(c));
-  app.on(["GET", "HEAD"], "/docs/ebooks/", (c) => handleEbooksLegacyRedirect(c));
-  app.on(["GET", "HEAD"], "/docs/ebooks/*", (c) => handleEbooksLegacyRedirect(c));
 
   const serveStaticFromPages = async (c: Context<{ Bindings: ContentEdgeEnv }>) => {
     const reqUrl = new URL(c.req.url);
