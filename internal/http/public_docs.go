@@ -526,10 +526,6 @@ func firstHeaderToken(raw string) string {
 	return strings.TrimSpace(first)
 }
 
-func publicCanonicalURL(r *http.Request, path string) string {
-	return requestBaseURL(r) + path
-}
-
 func marshalJSONLD(value any) template.JS {
 	raw, err := json.Marshal(value)
 	if err != nil {

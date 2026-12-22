@@ -1,4 +1,4 @@
-module github.com/ai-workspace-services/content-service/sites/blogs-oink
+module github.com/shipyard-kit/content-service/sites/blogs-oink
 
 go 1.27.4
 

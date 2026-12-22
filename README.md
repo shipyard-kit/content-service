@@ -5,7 +5,7 @@ Go service for Cloud-Neutral documentation delivery and `docs-agent` actions.
 ## Environment
 
 - `KNOWLEDGE_REPO_PATH`: Absolute path to the local git repository (e.g., `/Users/xxx/knowledge`). If the directory is not a git repo but `KNOWLEDGE_REPO_URL` is set, the service will attempt to initialize and sync it from the upstream.
-- `KNOWLEDGE_REPO_URL`: (Optional) Upstream git repository URL to watch and sync from (e.g., `https://github.com/haitaopanhq/knowledge.git`).
+- `KNOWLEDGE_REPO_URL`: (Optional) Upstream git repository URL to watch and sync from (e.g., `https://github.com/shipyard-kit/knowledge.git`).
 - `KNOWLEDGE_REPO_REF`: Branch, tag, or commit to synchronize (default: `main`).
 - `DOCS_SERVICE_PORT`: HTTP listen port
 - `PORT`: Cloud Run-provided HTTP listen port; used when `DOCS_SERVICE_PORT` is

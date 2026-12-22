@@ -25,7 +25,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const knowledgeURL = "https://github.com/ai-workspace-services/knowledge"
+const knowledgeURL = "https://github.com/shipyard-kit/knowledge"
 
 type localized struct{ zh, en string }
 

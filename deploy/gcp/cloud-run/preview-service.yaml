@@ -19,7 +19,7 @@ spec:
       serviceAccountName: 266500572462-compute@developer.gserviceaccount.com
       containers:
       - name: docs-api
-        image: asia-northeast1-docker.pkg.dev/xzerolab-480008/cloud-run-source-deploy/content-service/preview-docs-svc-plus:latest
+        image: asia-northeast1-docker.pkg.dev/xworktech/cloud-run-source-deploy/content-service/preview-docs-svc-plus:latest
         ports:
         - name: http1
           containerPort: 8080
@@ -27,7 +27,7 @@ spec:
         - name: KNOWLEDGE_REPO_PATH
           value: /knowledge
         - name: KNOWLEDGE_REPO_URL
-          value: https://github.com/haitaopanhq/knowledge.git
+          value: https://github.com/shipyard-kit/knowledge.git
         - name: KNOWLEDGE_REPO_REF
           value: main
         - name: DOCS_RELOAD_INTERVAL
