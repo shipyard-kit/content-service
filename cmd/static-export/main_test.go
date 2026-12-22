@@ -16,13 +16,19 @@ func TestExportStaticSite(t *testing.T) {
 	writeTestFile(t, filepath.Join(repoDir, "docs", "guide", "overview.md"), "---\ntitle: Overview\ndescription: Getting started overview.\n---\n# Overview\n\nQuick start steps.")
 	writeTestFile(t, filepath.Join(repoDir, "docs", "guide", "usage", "cli.md"), "---\ntitle: CLI Usage\ndescription: Using the CLI.\n---\n# CLI Usage\n\nRun commands cleanly.")
 	writeTestFile(t, filepath.Join(repoDir, "content", "00-global", "notes", "edge-migration.md"), "---\ntitle: Edge Migration\ndate: 2026-12-01\nauthor: Platform Team\n---\n# Edge Migration\n\nHello Cloudflare Pages.")
+	writeTestFile(t, filepath.Join(repoDir, "ebooks", "catalog.json"), `{
+  "schemaVersion": 1,
+  "source": {"repository": "shipyard-kit/ebooks", "commit": "922b8f22f19a140aa19eb5742ed70a6ee125123c", "release": "v2026.11.03"},
+  "release": {"version": "v2026.11.03"},
+  "books": [{"slug": "ai-native", "title": "AI-Native Guide", "version": "v0.9.6", "readme": "https://example.com/readme", "download": "https://example.com/ai-native.zip", "sha256": "869dbdc7750d854624e4fb7df451cb351f21037ede89020b66f085d5bab9f746"}]
+}`)
 
 	manifest, err := exportStaticSite(repoDir, outDir, "https://xworktech.com")
 	if err != nil {
 		t.Fatalf("export static site: %v", err)
 	}
-	if manifest.DocCount != 2 || manifest.BlogCount != 1 {
-		t.Fatalf("unexpected export counts: docs=%d blogs=%d", manifest.DocCount, manifest.BlogCount)
+	if manifest.DocCount != 2 || manifest.BlogCount != 1 || manifest.EbookCount != 1 {
+		t.Fatalf("unexpected export counts: docs=%d blogs=%d ebooks=%d", manifest.DocCount, manifest.BlogCount, manifest.EbookCount)
 	}
 
 	requiredFiles := []string{
@@ -37,6 +43,9 @@ func TestExportStaticSite(t *testing.T) {
 		filepath.Join(outDir, "docs", "guide", "usage", "cli", "index.html"),
 		filepath.Join(outDir, "blogs", "index.html"),
 		filepath.Join(outDir, "blogs", "00-global", "notes", "edge-migration", "index.html"),
+		filepath.Join(outDir, "ebooks", "index.html"),
+		filepath.Join(outDir, "ebooks", "index.md"),
+		filepath.Join(outDir, "ebooks", "llms.txt"),
 		filepath.Join(outDir, "_redirects"),
 		filepath.Join(outDir, "_headers"),
 		filepath.Join(outDir, "manifest.json"),
@@ -64,6 +73,10 @@ func TestExportStaticSite(t *testing.T) {
 		"docs/sitemap.xml":              "<loc>https://xworktech.com/docs/guide/usage/cli</loc>",
 		"docs/index.md":                 "https://xworktech.com/docs/guide/index.md",
 		"docs/guide/usage/cli/index.md": "Run commands cleanly.",
+		"ebooks/index.html":             "AI-Native Guide",
+		"ebooks/index.md":               "https://example.com/ai-native.zip",
+		"ebooks/llms.txt":               "https://xworktech.com/ebooks/index.md",
+		"_redirects":                    "/docs/ebooks /ebooks/ 301",
 	} {
 		raw, err := os.ReadFile(filepath.Join(outDir, filepath.FromSlash(file)))
 		if err != nil || !strings.Contains(string(raw), value) {

@@ -1,4 +1,4 @@
-baseURL: https://console.svc.plus/blogs/
+baseURL: https://xworktech.com/blogs/
 title: XWorkTech
 defaultContentLanguage: zh
 hasCJKLanguage: true
@@ -16,9 +16,10 @@ languages:
       description: XWorkTech 工程博客与知识专栏
     menus:
       main:
-        - { identifier: home, name: 首页, url: 'https://console.svc.plus/', weight: 10, params: { root_path: / } }
-        - { identifier: docs, name: 文档, url: 'https://console.svc.plus/docs', weight: 20, params: { root_path: /docs } }
+        - { identifier: home, name: 首页, url: 'https://xworktech.com/', weight: 10, params: { root_path: / } }
+        - { identifier: docs, name: 文档, url: 'https://xworktech.com/docs', weight: 20, params: { root_path: /docs } }
         - { identifier: blog, name: 博客, pageRef: /, weight: 30 }
+        - { identifier: ebooks, name: 电子书, url: 'https://xworktech.com/ebooks/', weight: 35, params: { root_path: /ebooks } }
         - { identifier: console, name: 控制台, url: 'https://console.svc.plus/panel', weight: 40 }
   en:
     label: English
@@ -28,9 +29,10 @@ languages:
       description: Engineering articles and knowledge from XWorkTech
     menus:
       main:
-        - { identifier: home, name: Home, url: 'https://console.svc.plus/', weight: 10, params: { root_path: / } }
-        - { identifier: docs, name: Docs, url: 'https://console.svc.plus/docs', weight: 20, params: { root_path: /docs } }
+        - { identifier: home, name: Home, url: 'https://xworktech.com/', weight: 10, params: { root_path: / } }
+        - { identifier: docs, name: Docs, url: 'https://xworktech.com/docs', weight: 20, params: { root_path: /docs } }
         - { identifier: blog, name: Blog, pageRef: /, weight: 30 }
+        - { identifier: ebooks, name: E-books, url: 'https://xworktech.com/ebooks/', weight: 35, params: { root_path: /ebooks } }
         - { identifier: console, name: Console, url: 'https://console.svc.plus/panel', weight: 40 }
 
 markup:

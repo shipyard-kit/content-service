@@ -1,19 +1,16 @@
 SHELL := /usr/bin/env bash
 
-GCP_PROJECT ?= xworktech
-GCP_REGION ?= asia-northeast1
-CLOUD_RUN_ENV ?= preview
-CLOUD_RUN_SERVICE ?= $(if $(filter prod,$(CLOUD_RUN_ENV)),docs-svc-plus,preview-docs-svc-plus)
-CLOUD_RUN_SERVICE_YAML ?= deploy/gcp/cloud-run/$(CLOUD_RUN_ENV)-service.yaml
-CLOUD_RUN_IMAGE ?= $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/cloud-run-source-deploy/content-service/$(CLOUD_RUN_SERVICE):latest
+KNOWLEDGE_REPO ?= ../knowledge
+PAGES_OUT ?= ./dist-pages
 
-.PHONY: test cloudrun-build cloudrun-deploy
+.PHONY: test test-worker build-pages
 
 test:
-	go test ./...
+	go vet ./... && go test -race -count=1 ./...
 
-cloudrun-build:
-	@GCP_PROJECT='$(GCP_PROJECT)' GCP_REGION='$(GCP_REGION)' CLOUD_RUN_IMAGE='$(CLOUD_RUN_IMAGE)' bash scripts/cloudrun-build.sh
+test-worker:
+	cd workers/content-edge && npm ci && npm run typecheck && npm test
 
-cloudrun-deploy:
-	@GCP_PROJECT='$(GCP_PROJECT)' GCP_REGION='$(GCP_REGION)' CLOUD_RUN_SERVICE='$(CLOUD_RUN_SERVICE)' CLOUD_RUN_SERVICE_YAML='$(CLOUD_RUN_SERVICE_YAML)' CLOUD_RUN_IMAGE='$(CLOUD_RUN_IMAGE)' bash scripts/cloudrun-deploy.sh
+build-pages:
+	rm -rf "$(PAGES_OUT)"
+	sites/blogs-oink/build-pages.sh "$(KNOWLEDGE_REPO)" "$(PAGES_OUT)" all
