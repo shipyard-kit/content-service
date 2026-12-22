@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 	"time"
 
 	"docs.svc.plus/internal/content"
-	httpapi "docs.svc.plus/internal/http"
+	"docs.svc.plus/internal/pages"
 )
 
 type exportManifest struct {
@@ -19,6 +20,7 @@ type exportManifest struct {
 	GeneratedAt string `json:"generatedAt"`
 	DocCount    int    `json:"docCount"`
 	BlogCount   int    `json:"blogCount"`
+	EbookCount  int    `json:"ebookCount"`
 	BaseURL     string `json:"baseUrl"`
 }
 
@@ -36,7 +38,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("static export failed: %v", err)
 	}
-	log.Printf("exported %d docs and %d blogs to %s (hash=%s)", manifest.DocCount, manifest.BlogCount, *outDir, manifest.ContentHash)
+	log.Printf("exported %d docs, %d blogs, and %d ebooks to %s (hash=%s)", manifest.DocCount, manifest.BlogCount, manifest.EbookCount, *outDir, manifest.ContentHash)
 }
 
 func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) {
@@ -50,7 +52,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 		return exportManifest{}, fmt.Errorf("build snapshot: %w", err)
 	}
 
-	docsHomeHTML, err := httpapi.RenderPublicDocsHome(snapshot, baseURL, "default")
+	docsHomeHTML, err := pages.RenderPublicDocsHome(snapshot, baseURL, "default")
 	if err != nil {
 		return exportManifest{}, fmt.Errorf("render docs home: %w", err)
 	}
@@ -63,7 +65,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	for _, col := range snapshot.Collections {
 		if col.DefaultVersionSlug != "" {
 			if page, ok := snapshot.PagesByKey[col.Slug+"::"+col.DefaultVersionSlug]; ok {
-				html, renderErr := httpapi.RenderPublicDocPage(snapshot, page, baseURL, "default")
+				html, renderErr := pages.RenderPublicDocPage(snapshot, page, baseURL, "default")
 				if renderErr != nil {
 					return exportManifest{}, fmt.Errorf("render collection %s default page: %w", col.Slug, renderErr)
 				}
@@ -84,7 +86,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 			}
 			exportedDocs[key] = struct{}{}
 
-			html, renderErr := httpapi.RenderPublicDocPage(snapshot, page, baseURL, "default")
+			html, renderErr := pages.RenderPublicDocPage(snapshot, page, baseURL, "default")
 			if renderErr != nil {
 				return exportManifest{}, fmt.Errorf("render doc %s/%s: %w", col.Slug, ver.Slug, renderErr)
 			}
@@ -100,7 +102,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 		return exportManifest{}, err
 	}
 
-	blogsHTML, err := httpapi.RenderPublicBlogList(snapshot, baseURL, "default")
+	blogsHTML, err := pages.RenderPublicBlogList(snapshot, baseURL, "default")
 	if err != nil {
 		return exportManifest{}, fmt.Errorf("render blogs index: %w", err)
 	}
@@ -118,7 +120,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 		}
 		exportedBlogs[post.Slug] = struct{}{}
 
-		html, renderErr := httpapi.RenderPublicBlogPost(snapshot, post, baseURL)
+		html, renderErr := pages.RenderPublicBlogPost(snapshot, post, baseURL)
 		if renderErr != nil {
 			return exportManifest{}, fmt.Errorf("render blog %s: %w", post.Slug, renderErr)
 		}
@@ -128,7 +130,35 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 		}
 	}
 
-	redirects := "/ /docs 302\n/blog /blogs 301\n/blog/* /blogs/:splat 301\n"
+	catalog, _, err := pages.LoadEbookCatalog(repoPath)
+	if err != nil {
+		return exportManifest{}, fmt.Errorf("load ebooks catalog: %w", err)
+	}
+	introMD := pages.LoadEbookIntroMarkdown(repoPath)
+	ebooksHTML, err := pages.RenderPublicEbooksPage(catalog, introMD, baseURL)
+	if err != nil {
+		return exportManifest{}, fmt.Errorf("render ebooks page: %w", err)
+	}
+	discoveryLinks := "    <link rel=\"alternate\" type=\"text/markdown\" href=\"/ebooks/index.md\">\n    <link rel=\"describedby\" type=\"text/plain\" href=\"/ebooks/llms.txt\">\n"
+	ebooksHTML = bytes.Replace(ebooksHTML, []byte("</head>"), []byte(discoveryLinks+"  </head>"), 1)
+	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.html"), ebooksHTML); err != nil {
+		return exportManifest{}, err
+	}
+	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.md"), pages.RenderEbooksMarkdown(catalog, baseURL)); err != nil {
+		return exportManifest{}, err
+	}
+	if err := writeArtifact(filepath.Join(outDir, "ebooks", "llms.txt"), pages.RenderEbooksLLMs(catalog, baseURL)); err != nil {
+		return exportManifest{}, err
+	}
+
+	redirects := strings.Join([]string{
+		"/ /docs 302",
+		"/blog /blogs/ 301",
+		"/blog/* /blogs/:splat 301",
+		"/docs/ebooks /ebooks/ 301",
+		"/docs/ebooks/* /ebooks/ 301",
+		"",
+	}, "\n")
 	if err := writeArtifact(filepath.Join(outDir, "_redirects"), []byte(redirects)); err != nil {
 		return exportManifest{}, err
 	}
@@ -143,6 +173,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 		DocCount:    len(exportedDocs),
 		BlogCount:   len(exportedBlogs),
+		EbookCount:  len(catalog.Books),
 		BaseURL:     baseURL,
 	}
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")

@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
-CANONICAL_HOST = "console.svc.plus"
+CANONICAL_HOST = "xworktech.com"
 COLUMNS = (
     "00-global", "01-id-security", "02-iac-devops", "03-observability",
     "04-infra-platform", "05-data-ai", "06-workshops",
@@ -141,6 +141,18 @@ def verify_docs(root):
     print(f"Verified {len(routes)} canonical Markdown documents and the docs sitemap")
 
 
+def verify_ebooks(root):
+    for rel in ("ebooks/index.html", "ebooks/index.md", "ebooks/llms.txt"):
+        file = root / rel
+        if not file.is_file() or not file.stat().st_size:
+            raise SystemExit(f"Missing or empty: {file}")
+        try:
+            file.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise SystemExit(f"Invalid UTF-8 in {file}: {error}") from error
+    print("Verified ebooks index.html, index.md, and llms.txt")
+
+
 def extend_redirects(root, report):
     file = root / "_redirects"
     existing = file.read_text().replace("/blog /blogs 301\n", "/blog /blogs/ 301\n")
@@ -170,4 +182,5 @@ if __name__ == "__main__":
     verify(args.bundle, data, args.template)
     if args.write_redirects:
         verify_docs(args.bundle)
+        verify_ebooks(args.bundle)
         extend_redirects(args.bundle, data)

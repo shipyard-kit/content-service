@@ -6,7 +6,8 @@ columns:
     links:
       - { label: Blog, url: ./ }
       - { label: RSS, url: index.xml }
+      - { label: E-books, url: 'https://xworktech.com/ebooks/' }
   - title: XWorkTech
     links:
-      - { label: Product docs, url: 'https://console.svc.plus/docs' }
+      - { label: Product docs, url: 'https://xworktech.com/docs' }
       - { label: Console, url: 'https://console.svc.plus/panel' }

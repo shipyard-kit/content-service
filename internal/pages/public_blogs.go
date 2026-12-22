@@ -1,9 +1,8 @@
-package httpapi
+package pages
 
 import (
 	"bytes"
 	"html/template"
-	"net/http"
 	"strings"
 	"time"
 
@@ -242,11 +241,12 @@ var publicBlogsTemplate = template.Must(template.New("public-blogs").Parse(`<!do
   <body>
     <div class="shell">
       <header class="topbar">
-        <a class="brand" href="/">XWorkTech</a>
+        <a class="brand" href="https://xworktech.com/">XWorkTech</a>
         <nav class="topnav" aria-label="Primary">
-          <a href="/">Home</a>
-          <a href="/docs">Docs</a>
-          <a href="/blogs" class="active">Blog</a>
+          <a href="https://xworktech.com/">Home</a>
+          <a href="/docs/">Docs</a>
+          <a href="/blogs/" class="active">Blog</a>
+          <a href="/ebooks/">E-books</a>
           <a href="https://console.svc.plus/panel">Console</a>
         </nav>
       </header>
@@ -267,8 +267,8 @@ var publicBlogsTemplate = template.Must(template.New("public-blogs").Parse(`<!do
       <div class="layout">
         <article class="panel">
           <nav class="breadcrumbs" aria-label="Breadcrumb">
-            <span><a href="/">Home</a></span>
-            <span><a href="/blogs">Blog</a></span>
+            <span><a href="https://xworktech.com/">Home</a></span>
+            <span><a href="/blogs/">Blog</a></span>
             <span>{{ .Post.Title }}</span>
           </nav>
           <div class="prose">{{ .ArticleHTML }}</div>
@@ -284,8 +284,9 @@ var publicBlogsTemplate = template.Must(template.New("public-blogs").Parse(`<!do
           {{ end }}
           <p class="sidebar-title" style="{{ if .Post.TOC }}margin-top: 1.25rem;{{ end }}">Explore</p>
           <nav class="toc">
-            <a href="/blogs">All blog posts</a>
-            <a href="/docs">Documentation</a>
+            <a href="/blogs/">All blog posts</a>
+            <a href="/docs/">Documentation</a>
+            <a href="/ebooks/">E-books</a>
           </nav>
         </aside>
       </div>
@@ -320,7 +321,7 @@ func RenderPublicBlogList(snapshot *content.Snapshot, baseURL, lang string) ([]b
 	if snapshot != nil {
 		categories = snapshot.BlogCategories
 	}
-	canonical := strings.TrimRight(baseURL, "/") + "/blogs"
+	canonical := strings.TrimRight(baseURL, "/") + "/blogs/"
 	description := "Engineering notes, release announcements, and AI workspace guides from XWorkTech."
 	return executePublicBlogsTemplate(publicBlogsTemplateData{
 		Title:        "Blog | XWorkTech",
@@ -409,66 +410,4 @@ func filterPublicBlogPosts(snapshot *content.Snapshot, lang string) []content.Bl
 		posts = append(posts, post)
 	}
 	return posts
-}
-
-func (a *App) handlePublicBlogRedirect(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/blog")
-	rest = strings.Trim(rest, "/")
-	target := "/blogs"
-	if rest != "" {
-		target += "/" + rest
-	}
-	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
-	}
-	http.Redirect(w, r, target, http.StatusMovedPermanently)
-}
-
-func (a *App) handlePublicBlogs(w http.ResponseWriter, r *http.Request) {
-	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/blogs"), "/")
-	if trimmed == "" {
-		body, err := RenderPublicBlogList(a.GetSnapshot(), requestBaseURL(r), resolveLang(r))
-		if err != nil {
-			http.Error(w, "failed to render blog index", http.StatusInternalServerError)
-			return
-		}
-		writePublicHTML(w, http.StatusOK, body)
-		return
-	}
-
-	snapshot := a.GetSnapshot()
-	post, ok := resolvePublicBlogPost(snapshot, trimmed)
-	if !ok {
-		writePublicBlogNotFound(w)
-		return
-	}
-	body, err := RenderPublicBlogPost(snapshot, post, requestBaseURL(r))
-	if err != nil {
-		http.Error(w, "failed to render blog article", http.StatusInternalServerError)
-		return
-	}
-	writePublicHTML(w, http.StatusOK, body)
-}
-
-func resolvePublicBlogPost(snapshot *content.Snapshot, slug string) (content.BlogPost, bool) {
-	if snapshot == nil {
-		return content.BlogPost{}, false
-	}
-	if post, ok := snapshot.BlogsBySlug[slug]; ok {
-		return post, true
-	}
-	for _, post := range snapshot.Blogs {
-		if post.Slug == slug {
-			return post, true
-		}
-	}
-	return content.BlogPost{}, false
-}
-
-func writePublicBlogNotFound(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Served-By", "content-service-go")
-	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not Found | XWorkTech Blog</title></head><body><h1>404 - Article not found</h1><p><a href="/blogs">Return to XWorkTech Blog</a></p></body></html>`))
 }

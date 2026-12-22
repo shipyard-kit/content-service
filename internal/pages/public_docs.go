@@ -1,17 +1,14 @@
-package httpapi
+package pages
 
 import (
 	"bytes"
 	"encoding/json"
 	"html/template"
-	"net/http"
 	"strings"
 	"time"
 
 	"docs.svc.plus/internal/content"
 )
-
-const publicContentCacheControl = "public, max-age=60, s-maxage=300, stale-while-revalidate=86400"
 
 type publicDocsTemplateData struct {
 	Title             string
@@ -259,11 +256,12 @@ var publicDocsTemplate = template.Must(template.New("public-docs").Parse(`<!doct
   <body>
     <div class="shell">
       <header class="topbar">
-        <a class="brand" href="/">XWorkTech</a>
+        <a class="brand" href="https://xworktech.com/">XWorkTech</a>
         <nav class="topnav" aria-label="Primary">
-          <a href="/">Home</a>
-          <a href="/docs" class="active">Docs</a>
-          <a href="/blogs">Blog</a>
+          <a href="https://xworktech.com/">Home</a>
+          <a href="/docs/" class="active">Docs</a>
+          <a href="/blogs/">Blog</a>
+          <a href="/ebooks/">E-books</a>
           <a href="https://console.svc.plus/panel">Console</a>
         </nav>
       </header>
@@ -441,91 +439,6 @@ func executePublicDocsTemplate(data publicDocsTemplateData) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (a *App) handlePublicDocs(w http.ResponseWriter, r *http.Request) {
-	trimmedPath := strings.TrimPrefix(r.URL.Path, "/docs")
-	switch strings.Trim(trimmedPath, "/") {
-	case "":
-		a.renderPublicDocsHome(w, r)
-		return
-	}
-
-	parts := strings.Split(strings.Trim(trimmedPath, "/"), "/")
-	if len(parts) == 1 {
-		a.redirectCollectionHome(w, r, parts[0])
-		return
-	}
-
-	a.renderPublicDocPage(w, r, parts[0], strings.Join(parts[1:], "/"))
-}
-
-func (a *App) renderPublicDocsHome(w http.ResponseWriter, r *http.Request) {
-	lang := resolveLang(r)
-	body, err := RenderPublicDocsHome(a.GetSnapshot(), requestBaseURL(r), lang)
-	if err != nil {
-		http.Error(w, "failed to render docs page", http.StatusInternalServerError)
-		return
-	}
-	writePublicHTML(w, http.StatusOK, body)
-}
-
-func (a *App) redirectCollectionHome(w http.ResponseWriter, r *http.Request, collection string) {
-	snapshot := a.GetSnapshot()
-	entry, ok := snapshot.CollectionsBySlug[collection]
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	http.Redirect(w, r, "/docs/"+entry.Slug+"/"+entry.DefaultVersionSlug, http.StatusPermanentRedirect)
-}
-
-func (a *App) renderPublicDocPage(w http.ResponseWriter, r *http.Request, collection, slug string) {
-	lang := resolveLang(r)
-	snapshot := a.GetSnapshot()
-	page, ok := resolveDocPage(snapshot, lang, collection, slug)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-
-	body, err := RenderPublicDocPage(snapshot, page, requestBaseURL(r), lang)
-	if err != nil {
-		http.Error(w, "failed to render docs page", http.StatusInternalServerError)
-		return
-	}
-	writePublicHTML(w, http.StatusOK, body)
-}
-
-func writePublicHTML(w http.ResponseWriter, status int, body []byte) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", publicContentCacheControl)
-	w.Header().Set("X-Served-By", "content-service-go")
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
-}
-
-func requestBaseURL(r *http.Request) string {
-	scheme := "https"
-	if proto := firstHeaderToken(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		scheme = proto
-	}
-	host := firstHeaderToken(r.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		host = strings.TrimSpace(r.Host)
-	}
-	if host == "" {
-		host = "xworktech.com"
-	}
-	return scheme + "://" + host
-}
-
-func firstHeaderToken(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	first, _, _ := strings.Cut(raw, ",")
-	return strings.TrimSpace(first)
-}
-
 func marshalJSONLD(value any) template.JS {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -549,15 +462,62 @@ func pickDocsNavigation(snapshot *content.Snapshot, lang string) content.DocsNav
 	return content.DocsNavigation{}
 }
 
-func resolveDocPage(snapshot *content.Snapshot, lang, collection, slug string) (content.DocPage, bool) {
-	if snapshot == nil {
-		return content.DocPage{}, false
+func filterCollectionsByLang(collections []content.DocCollection, lang string) []content.DocCollection {
+	if lang == "" || lang == "default" {
+		return collections
 	}
-	if lang != "" && lang != "default" {
-		if page, ok := snapshot.PagesByKey[collection+":"+lang+"::"+slug]; ok {
-			return page, true
+
+	filtered := make([]content.DocCollection, 0, len(collections))
+	for _, collection := range collections {
+		bySlug := make(map[string]content.DocVersion)
+		order := make([]string, 0, len(collection.Versions))
+		for _, version := range collection.Versions {
+			if version.Language != "" && version.Language != lang {
+				continue
+			}
+			if _, exists := bySlug[version.Slug]; !exists {
+				order = append(order, version.Slug)
+			}
+			if existing, exists := bySlug[version.Slug]; exists && existing.Language == lang {
+				continue
+			}
+			bySlug[version.Slug] = version
+		}
+		if len(bySlug) == 0 {
+			filtered = append(filtered, collection)
+			continue
+		}
+		versions := make([]content.DocVersion, 0, len(order))
+		for _, slug := range order {
+			versions = append(versions, bySlug[slug])
+		}
+		next := collection
+		next.Versions = versions
+		next.Tags = collectCollectionTags(versions)
+		for _, version := range versions {
+			if version.Slug == collection.DefaultVersionSlug {
+				filtered = append(filtered, next)
+				goto nextCollection
+			}
+		}
+		next.DefaultVersionSlug = versions[0].Slug
+		filtered = append(filtered, next)
+	nextCollection:
+	}
+	return filtered
+}
+
+func collectCollectionTags(versions []content.DocVersion) []string {
+	seen := map[string]struct{}{}
+	out := make([]string, 0)
+	for _, version := range versions {
+		for _, tag := range version.Tags {
+			if _, ok := seen[tag]; ok {
+				continue
+			}
+			seen[tag] = struct{}{}
+			out = append(out, tag)
 		}
 	}
-	page, ok := snapshot.PagesByKey[collection+"::"+slug]
-	return page, ok
+	return out
 }

@@ -41,8 +41,38 @@ function redirect(path: string, status = 301): Response {
   });
 }
 
-function unavailable(reason: string, status: number): Response {
-  return new Response(reason, { status, headers: { "Cache-Control": "no-store" } });
+function unavailable(reason: string, status: number, edgeHeader = "cf-worker-error"): Response {
+  return new Response(reason, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Edge": edgeHeader,
+    },
+  });
+}
+
+function notFoundHTML(): Response {
+  const body = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Not Found | XWorkTech</title>
+  </head>
+  <body style="font-family: ui-sans-serif, system-ui, sans-serif; max-width: 42rem; margin: 4rem auto; padding: 0 1.25rem; color: #14211a;">
+    <h1>404 — Page not found</h1>
+    <p>This static page does not exist in the current published bundle.</p>
+    <p><a href="/docs/">Docs</a> · <a href="/blogs/">Blog</a> · <a href="/ebooks/">E-books</a></p>
+  </body>
+</html>`;
+  return new Response(body, {
+    status: 404,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Edge": "cf-worker-pages",
+    },
+  });
 }
 
 function pagesRedirect(response: Response, origin: URL): URL | null {
@@ -55,7 +85,7 @@ function pagesRedirect(response: Response, origin: URL): URL | null {
   }
   try {
     const target = new URL(location, origin);
-    return target.origin === origin.origin && /^\/(?:docs|blogs)(?:\/|$)/.test(target.pathname) ? target : null;
+    return target.origin === origin.origin && /^\/(?:docs|blogs|ebooks)(?:\/|$)/.test(target.pathname) ? target : null;
   } catch {
     return null;
   }
@@ -75,23 +105,6 @@ function getDefaultEdgeCache(): Cache | null {
   }
 }
 
-function originFallbackResponse(reason: string): Response {
-  return new Response(
-    JSON.stringify({
-      status: "fallback",
-      reason,
-    }),
-    {
-      status: 502,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Fallback": "origin-go",
-      },
-    },
-  );
-}
-
 export function createApp(deps: ContentEdgeDeps = {}) {
   const app = new Hono<{ Bindings: ContentEdgeEnv }>();
   const fetchFn = deps.fetchFn ?? fetch;
@@ -101,6 +114,7 @@ export function createApp(deps: ContentEdgeDeps = {}) {
       status: "ok",
       runtime: "cloudflare-worker",
       service: "content-service-edge",
+      mode: "static-pages-only",
       pagesOrigin: getPagesOrigin(c.env),
     }),
   );
@@ -110,6 +124,7 @@ export function createApp(deps: ContentEdgeDeps = {}) {
       status: "ready",
       runtime: "cloudflare-worker",
       service: "content-service-edge",
+      mode: "static-pages-only",
       pagesOrigin: getPagesOrigin(c.env),
     }),
   );
@@ -124,9 +139,19 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     return redirect(`${cleanPath === "/blogs" ? "/blogs/" : cleanPath}${reqUrl.search}`);
   };
 
+  const handleEbooksLegacyRedirect = (c: Context<{ Bindings: ContentEdgeEnv }>) => {
+    const reqUrl = new URL(c.req.url);
+    return redirect(`/ebooks/${reqUrl.search}`, 301);
+  };
+
   app.on(["GET", "HEAD"], "/blog", (c) => handleBlogRedirect(c));
   app.on(["GET", "HEAD"], "/blog/", (c) => handleBlogRedirect(c));
   app.on(["GET", "HEAD"], "/blog/*", (c) => handleBlogRedirect(c));
+
+  // Register legacy /docs/ebooks redirects before /docs/* so they always resolve to /ebooks/.
+  app.on(["GET", "HEAD"], "/docs/ebooks", (c) => handleEbooksLegacyRedirect(c));
+  app.on(["GET", "HEAD"], "/docs/ebooks/", (c) => handleEbooksLegacyRedirect(c));
+  app.on(["GET", "HEAD"], "/docs/ebooks/*", (c) => handleEbooksLegacyRedirect(c));
 
   const serveStaticFromPages = async (c: Context<{ Bindings: ContentEdgeEnv }>) => {
     const reqUrl = new URL(c.req.url);
@@ -136,8 +161,8 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     }
 
     const asset = STATIC_ASSET.test(cleanPath);
-    // Pages uses directory URLs for index.html. Retain the existing /docs and
-    // /blogs 200 behavior while distinguishing Pages redirects for old slugs.
+    // Pages uses directory URLs for index.html. Retain /docs, /blogs, and /ebooks
+    // 200 behavior while preserving Pages redirects for old slugs.
     const target = new URL(`${getPagesOrigin(c.env)}${cleanPath.replace(/\/$/, "")}`);
     const cache = deps.cache === undefined ? getDefaultEdgeCache() : deps.cache;
     const cacheUrl = new URL(target);
@@ -173,23 +198,25 @@ export function createApp(deps: ContentEdgeDeps = {}) {
         }
       }
     } catch {
-      return asset ? unavailable("Pages asset unavailable", 504) : originFallbackResponse("pages_fetch_error");
+      return unavailable(asset ? "Pages asset unavailable" : "Pages origin timeout", 504, "cf-worker-error");
     }
 
     const contentType = upstream.headers.get("Content-Type") ?? "";
     const isHTML = /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(contentType);
     if (upstream.status !== 200) {
       await upstream.body?.cancel();
-      if (!asset && (upstream.status === 404 || upstream.status >= 500)) {
-        return originFallbackResponse(`pages_status_${upstream.status}`);
+      if (!asset && upstream.status === 404) {
+        return head ? new Response(null, { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Edge": "cf-worker-pages" } }) : notFoundHTML();
       }
-      // Fluxgate handles the Pages status independently of the explicit HTML fallback.
+      if (!asset && upstream.status >= 500) {
+        return unavailable("Pages upstream error", 502, "cf-worker-error");
+      }
       const status = upstream.status >= 400 ? upstream.status : 424;
-      return unavailable("Pages response unavailable", status);
+      return unavailable("Pages response unavailable", status, "cf-worker-error");
     }
     if (isHTML === asset || !contentType) {
       await upstream.body?.cancel();
-      return unavailable("Unexpected Pages content type", asset ? 404 : 415);
+      return unavailable("Unexpected Pages content type", asset ? 404 : 415, "cf-worker-error");
     }
 
     const headers = new Headers({
@@ -228,8 +255,10 @@ export function createApp(deps: ContentEdgeDeps = {}) {
   app.on(["GET", "HEAD"], "/docs/*", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/blogs", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/blogs/*", (c) => serveStaticFromPages(c));
+  app.on(["GET", "HEAD"], "/ebooks", (c) => serveStaticFromPages(c));
+  app.on(["GET", "HEAD"], "/ebooks/*", (c) => serveStaticFromPages(c));
 
-  app.all("*", () => originFallbackResponse("unhandled_path"));
+  app.all("*", () => unavailable("Not Found", 404, "cf-worker-not-found"));
 
   return app;
 }

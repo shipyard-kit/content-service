@@ -1,7 +1,7 @@
 # XWorkTech engineering blog
 
-The site builds OINK v1.8.0 into `/blogs/` for `console.svc.plus` and `xworktech.com`.
-The canonical URLs use `console.svc.plus`. Both hosts serve the same relative
+The site builds OINK v1.8.0 into `/blogs/` for `xworktech.com` (primary entry) and `console.svc.plus`.
+The canonical URLs use `xworktech.com`. Both hosts serve the same relative
 asset and navigation URLs.
 
 ## Build and preview
@@ -41,11 +41,9 @@ mark.
 
 ## Edge behavior
 
-Traefik routes `/blogs`, `/blog` and their descendants to Fluxgate. Fluxgate
-uses the Worker first. The Worker serves the validated Pages bundle and
-signals the Go fallback for HTML misses and upstream failures. Fluxgate also
-uses its configured status and quota rules. OINK-specific assets depend on
-Pages, while Go can continue serving its existing blog and docs routes.
+Traefik routes `/docs`, `/blogs`, `/blog`, `/ebooks` and their descendants to Fluxgate. Fluxgate
+uses the Cloudflare Worker first (`content-service-edge`), with direct Cloudflare Pages
+(`xworktech-content-pages.pages.dev`) as fallback — no Go origin server is required.
 
 The bundle keeps the Go docs export. All article URLs retain their
 case-sensitive Go slugs, including `.zh` and `.en` where present. The English

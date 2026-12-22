@@ -25,7 +25,7 @@ unset HUGO_MODULE_REPLACEMENTS
 go run ./cmd/static-export -repo "$knowledge" -out "$staging/pages" -base-url https://xworktech.com
 go run ./cmd/oink-sync -repo "$knowledge" -out "$staging/site/generated"
 rm -r "$staging/pages/blogs"
-for file in docs/index.html docs/index.md docs/llms.txt docs/sitemap.xml _redirects _headers manifest.json; do
+for file in docs/index.html docs/index.md docs/llms.txt docs/sitemap.xml ebooks/index.html ebooks/index.md ebooks/llms.txt _redirects _headers manifest.json; do
   test -s "$staging/pages/$file"
 done
 
