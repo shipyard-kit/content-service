@@ -1,4 +1,7 @@
 .env
+.DS_Store
+server.log
+/bin/
 node_modules/
 dist-pages/
 .wrangler/

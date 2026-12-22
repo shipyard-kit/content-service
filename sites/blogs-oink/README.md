@@ -11,7 +11,7 @@ content-service CI starts with Go 1.25. The pinned OINK module declares Go
 1.27.4, which Go selects for the Hugo module separately.
 
 ```sh
-git clone --no-tags https://github.com/ai-workspace-services/knowledge.git /tmp/knowledge
+git clone --no-tags https://github.com/shipyard-kit/knowledge.git /tmp/knowledge
 sites/blogs-oink/build-pages.sh /tmp/knowledge /tmp/content-pages topics
 python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/content-pages
 ```
