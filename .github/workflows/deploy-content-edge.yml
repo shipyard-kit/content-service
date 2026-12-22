@@ -58,7 +58,7 @@ jobs:
         run: .github/scripts/install-content-hugo.sh
 
       - name: Clone public knowledge repository with article history
-        run: git clone --no-tags https://github.com/ai-workspace-services/knowledge.git ./knowledge
+        run: git clone --no-tags https://github.com/shipyard-kit/knowledge.git ./knowledge
 
       - name: Build and verify Cloudflare Pages bundle
         run: sites/blogs-oink/build-pages.sh ./knowledge ./dist-pages all
