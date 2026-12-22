@@ -35,6 +35,36 @@ func TestSyncInitializesAndResetsWorkingTree(t *testing.T) {
 	if string(content) != "# First revision" {
 		t.Fatalf("unexpected synced content %q", content)
 	}
+
+	// Second sync with no upstream changes should report unchanged (pulled=false).
+	pulled, message, err = Sync(remote, working, "main")
+	if err != nil {
+		t.Fatalf("unchanged sync: %v", err)
+	}
+	if pulled || !strings.Contains(message, "unchanged") {
+		t.Fatalf("expected unchanged sync result, got pulled=%v message=%q", pulled, message)
+	}
+
+	// Third sync after a new upstream commit should report pulled=true and update content.
+	writeTestFile(t, filepath.Join(seed, "docs", "index.md"), "# Second revision")
+	runTestGit(t, "-C", seed, "add", ".")
+	runTestGit(t, "-C", seed, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "second")
+	runTestGit(t, "-C", seed, "push", "origin", "HEAD:main")
+
+	pulled, message, err = Sync(remote, working, "main")
+	if err != nil {
+		t.Fatalf("updated sync: %v", err)
+	}
+	if !pulled || !strings.Contains(message, "main") {
+		t.Fatalf("expected updated sync result, got pulled=%v message=%q", pulled, message)
+	}
+	content, err = os.ReadFile(filepath.Join(working, "docs", "index.md"))
+	if err != nil {
+		t.Fatalf("read updated content: %v", err)
+	}
+	if string(content) != "# Second revision" {
+		t.Fatalf("unexpected updated content %q", content)
+	}
 }
 
 func runTestGit(t *testing.T, args ...string) {
