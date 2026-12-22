@@ -76,12 +76,18 @@ func TestExportStaticSite(t *testing.T) {
 		"ebooks/index.html":             "AI-Native Guide",
 		"ebooks/index.md":               "https://example.com/ai-native.zip",
 		"ebooks/llms.txt":               "https://xworktech.com/ebooks/index.md",
-		"_redirects":                    "/docs/ebooks /ebooks/ 301",
 	} {
 		raw, err := os.ReadFile(filepath.Join(outDir, filepath.FromSlash(file)))
 		if err != nil || !strings.Contains(string(raw), value) {
 			t.Errorf("%s must contain %q: %v", file, value, err)
 		}
+	}
+	redirectsRaw, err := os.ReadFile(filepath.Join(outDir, "_redirects"))
+	if err != nil {
+		t.Fatalf("read _redirects: %v", err)
+	}
+	if strings.Contains(string(redirectsRaw), "/docs/ebooks") {
+		t.Errorf("_redirects must not contain /docs/ebooks rules, got:\n%s", string(redirectsRaw))
 	}
 	if !strings.Contains(string(cliHTML), `rel="alternate" type="text/markdown" href="/docs/guide/usage/cli/index.md"`) {
 		t.Error("doc HTML does not advertise its Markdown representation")

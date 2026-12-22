@@ -26,7 +26,6 @@ for origin in "$worker" https://xworktech.com https://console.svc.plus; do
     edge_headers "$origin$route"
   done
   check_redirect "$origin/blog" "/blogs/"
-  check_redirect "$origin/docs/ebooks" "/ebooks/"
   # The filenames come from the validated production bundle, including the hashes.
   for pattern in 'css/*.css' 'js/*.js' 'offline-search-index.*.json'; do
     while IFS= read -r file; do

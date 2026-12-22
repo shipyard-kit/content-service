@@ -155,8 +155,6 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 		"/ /docs 302",
 		"/blog /blogs/ 301",
 		"/blog/* /blogs/:splat 301",
-		"/docs/ebooks /ebooks/ 301",
-		"/docs/ebooks/* /ebooks/ 301",
 		"",
 	}, "\n")
 	if err := writeArtifact(filepath.Join(outDir, "_redirects"), []byte(redirects)); err != nil {
