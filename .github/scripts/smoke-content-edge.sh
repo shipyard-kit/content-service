@@ -6,7 +6,7 @@ history=/blogs/00-global/essays/2025-Living-With-AI-Daily/
 bilingual=/blogs/00-global/essays/2026-07-30-Why-I-Keep-Building-Xworkmate.zh/
 edge_headers() {
   local headers
-  headers="$(curl --fail --silent --show-error --head --retry 5 --retry-delay 2 --max-time 15 "$1")"
+  headers="$(curl --fail --silent --show-error --head --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$1")"
   grep -iq '^X-Content-Edge: cf-worker-pages' <<<"$headers" || { echo "Missing content edge header: $1" >&2; return 1; }
   if [[ "$1" != "$worker/"* ]]; then
     grep -iq '^X-Fluxgate-Upstream: cf_content_edge' <<<"$headers" || { echo "Missing Fluxgate upstream header: $1" >&2; return 1; }
@@ -14,7 +14,7 @@ edge_headers() {
 }
 check_redirect() {
   local url="$1" expected_location="$2" headers
-  headers="$(curl -fsSI --retry 5 --retry-delay 2 --max-time 15 "$url")"
+  headers="$(curl -fsSI --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$url")"
   grep -q '^HTTP/[^ ]* 301' <<<"$headers" || { echo "Expected 301 for $url" >&2; return 1; }
   tr -d '\r' <<<"$headers" | grep -ixq "location: ${expected_location}" || { echo "Unexpected location for $url (expected ${expected_location})" >&2; return 1; }
 }
@@ -22,16 +22,11 @@ check_redirect() {
 health="$(curl -fsS --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$worker/healthz")"
 grep -q '"runtime":"cloudflare-worker"' <<<"$health"
 for origin in "$worker" https://xworktech.com https://console.svc.plus; do
-  if [[ "$origin" == "$worker" ]]; then
-    for route in /docs/ /ebooks/ /ebooks/index.md /ebooks/llms.txt; do
-      edge_headers "$origin$route"
-    done
-    check_redirect "$origin/docs/ebooks" "/ebooks/"
-  fi
-  for route in /docs/index.md /docs/llms.txt /docs/sitemap.xml /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt "$history" "$bilingual" "${bilingual}index.md"; do
+  for route in /docs/ /docs/index.md /docs/llms.txt /docs/sitemap.xml /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt /ebooks/ /ebooks/index.md /ebooks/llms.txt "$history" "$bilingual" "${bilingual}index.md"; do
     edge_headers "$origin$route"
   done
   check_redirect "$origin/blog" "/blogs/"
+  check_redirect "$origin/docs/ebooks" "/ebooks/"
   # The filenames come from the validated production bundle, including the hashes.
   for pattern in 'css/*.css' 'js/*.js' 'offline-search-index.*.json'; do
     while IFS= read -r file; do
