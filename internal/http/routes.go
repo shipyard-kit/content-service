@@ -81,11 +81,15 @@ func (a *App) Reload(pull bool) content.ReloadResult {
 		LoadedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	if pull {
-		ok, message, err := gitsync.Sync(a.cfg.KnowledgeRepoURL, a.cfg.KnowledgeRepoPath, a.cfg.KnowledgeRepoRef)
-		result.Pulled = ok
+		changed, message, err := gitsync.Sync(a.cfg.KnowledgeRepoURL, a.cfg.KnowledgeRepoPath, a.cfg.KnowledgeRepoRef)
+		result.Pulled = changed
 		result.Message = message
 		if err != nil {
 			result.Message = err.Error()
+			return result
+		}
+		if !changed && a.GetSnapshot() != nil {
+			result.Reloaded = true
 			return result
 		}
 	}

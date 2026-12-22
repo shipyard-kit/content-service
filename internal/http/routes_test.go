@@ -4,8 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"docs.svc.plus/internal/config"
 	"docs.svc.plus/internal/content"
 )
 
@@ -123,5 +128,68 @@ func TestHandleDocCollectionsSummaryStripsBodyFields(t *testing.T) {
 	}
 	if fullCols[0].Versions[0].HTML == "" {
 		t.Fatal("expected full HTML when summary is unset")
+	}
+}
+
+func TestReloadPullSkipsRebuildWhenGitUnchanged(t *testing.T) {
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	writeFile := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	remote := filepath.Join(t.TempDir(), "knowledge.git")
+	working := filepath.Join(t.TempDir(), "knowledge")
+	seed := filepath.Join(t.TempDir(), "seed")
+	runGit("init", "--bare", remote)
+	runGit("init", seed)
+	writeFile(filepath.Join(seed, "docs", "index.md"), "# V1")
+	runGit("-C", seed, "add", ".")
+	runGit("-C", seed, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "v1")
+	runGit("-C", seed, "remote", "add", "origin", remote)
+	runGit("-C", seed, "push", "-u", "origin", "HEAD:main")
+
+	app, err := NewApp(config.Config{
+		KnowledgeRepoURL:  remote,
+		KnowledgeRepoPath: working,
+		KnowledgeRepoRef:  "main",
+	})
+	if err != nil {
+		t.Fatalf("new app: %v", err)
+	}
+	initialSnap := app.GetSnapshot()
+
+	// Unchanged HEAD: Reload(true) keeps exact same snapshot pointer.
+	res := app.Reload(true)
+	if !res.Reloaded || res.Pulled {
+		t.Fatalf("expected Reloaded=true Pulled=false, got %+v", res)
+	}
+	if app.GetSnapshot() != initialSnap {
+		t.Fatal("expected snapshot pointer to remain unchanged when git HEAD did not move")
+	}
+
+	// New commit: Reload(true) pulls and builds a fresh snapshot.
+	writeFile(filepath.Join(seed, "docs", "index.md"), "# V2")
+	runGit("-C", seed, "add", ".")
+	runGit("-C", seed, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "v2")
+	runGit("-C", seed, "push", "origin", "HEAD:main")
+
+	res = app.Reload(true)
+	if !res.Reloaded || !res.Pulled {
+		t.Fatalf("expected Reloaded=true Pulled=true after push, got %+v", res)
+	}
+	if app.GetSnapshot() == initialSnap {
+		t.Fatal("expected snapshot pointer to change after upstream commit")
 	}
 }
