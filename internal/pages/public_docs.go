@@ -493,7 +493,7 @@ func filterCollectionsByLang(collections []content.DocCollection, lang string) [
 		}
 		next := collection
 		next.Versions = versions
-		next.Tags = collectCollectionTags(versions)
+		next.Tags = content.CollectTags(versions)
 		for _, version := range versions {
 			if version.Slug == collection.DefaultVersionSlug {
 				filtered = append(filtered, next)
@@ -505,19 +505,4 @@ func filterCollectionsByLang(collections []content.DocCollection, lang string) [
 	nextCollection:
 	}
 	return filtered
-}
-
-func collectCollectionTags(versions []content.DocVersion) []string {
-	seen := map[string]struct{}{}
-	out := make([]string, 0)
-	for _, version := range versions {
-		for _, tag := range version.Tags {
-			if _, ok := seen[tag]; ok {
-				continue
-			}
-			seen[tag] = struct{}{}
-			out = append(out, tag)
-		}
-	}
-	return out
 }

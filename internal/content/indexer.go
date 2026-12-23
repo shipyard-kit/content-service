@@ -244,7 +244,7 @@ func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
 			Title:              humanize(strings.TrimPrefix(name, "0")),
 			Description:        primary.Description,
 			UpdatedAt:          primary.UpdatedAt,
-			Tags:               collectTags(versions),
+			Tags:               CollectTags(versions),
 			Versions:           versions,
 			DefaultVersionSlug: defaultSlug,
 		})
@@ -674,7 +674,8 @@ func sortDocVersions(versions []DocVersion) {
 	})
 }
 
-func collectTags(versions []DocVersion) []string {
+// CollectTags returns deduplicated tags across doc versions in encounter order.
+func CollectTags(versions []DocVersion) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0)
 	for _, version := range versions {
