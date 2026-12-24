@@ -532,6 +532,31 @@ func resolveDocLink(docsRoot, source, destination string) string {
 	}
 	raw, err := os.ReadFile(target)
 	if err != nil {
+		// Fall back to localized sibling documents (e.g. foo.zh.md / foo.en.md)
+		// when a guide links to foo.md without the language suffix.
+		stem := strings.TrimSuffix(target, filepath.Ext(target))
+		candidates := []string{stem + ".zh.md", stem + ".en.md"}
+		if strings.HasSuffix(strings.ToLower(source), ".en.md") {
+			candidates = []string{stem + ".en.md", stem + ".zh.md"}
+		}
+		for _, candidate := range candidates {
+			if data, readErr := os.ReadFile(candidate); readErr == nil {
+				target = candidate
+				raw = data
+				err = nil
+				break
+			}
+		}
+		if err != nil {
+			return destination
+		}
+	}
+	rel, err = filepath.Rel(docsRoot, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return destination
+	}
+	parts = strings.SplitN(filepath.ToSlash(rel), "/", 2)
+	if len(parts) != 2 {
 		return destination
 	}
 	meta, _ := parseFrontmatter(string(raw))

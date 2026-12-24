@@ -24,6 +24,21 @@ func TestDocLinksUseExistingSourceDocumentRoutes(t *testing.T) {
 	}
 }
 
+func TestDocLinksResolveLocalizedSiblingSuffixes(t *testing.T) {
+	repo := t.TempDir()
+	writeIndexerFile(t, filepath.Join(repo, "docs", "ai-collaboration-guide", "overview.zh.md"), "---\nslug: overview\n---\n# 概览\n\n[认知转变](01-cognitive-shift.md#intro)")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "ai-collaboration-guide", "01-cognitive-shift.zh.md"), "---\nslug: 01-cognitive-shift\n---\n# 认知转变")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "ai-collaboration-guide", "01-cognitive-shift.en.md"), "---\nslug: 01-cognitive-shift-en\n---\n# Cognitive Shift")
+	snapshot, err := NewIndexer(repo).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := snapshot.PagesByKey[pageKey("ai-collaboration-guide", "overview")]
+	if !strings.Contains(page.Version.HTML, `href="/docs/ai-collaboration-guide/01-cognitive-shift#intro"`) {
+		t.Errorf("expected localized link rewrite, got %s", page.Version.HTML)
+	}
+}
+
 func TestBuildCreatesStableSourceHashes(t *testing.T) {
 	repo := t.TempDir()
 	writeIndexerFile(t, filepath.Join(repo, "docs", "guide", "overview.md"), "---\ntitle: Guide\n---\n# Guide\n\nContent")
