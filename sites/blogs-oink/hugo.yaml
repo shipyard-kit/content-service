@@ -63,6 +63,8 @@ params:
     theme_color_dark: "#a5c9ff"
     dark_mode: true
     compare: true
+    language_suggest: true
+    version_banner: false
     blog_index: cards
     blog_index_columns: 2
     section_index: cards

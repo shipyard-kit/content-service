@@ -1,0 +1,13 @@
+brand:
+  name: XWorkTech
+  tagline: Cloud-neutral infrastructure and engineering knowledge
+columns:
+  - title: Read
+    links:
+      - { label: Docs, url: 'https://xworktech.com/docs/' }
+      - { label: Blog, url: 'https://xworktech.com/blogs/' }
+      - { label: E-books, url: 'https://xworktech.com/ebooks/' }
+  - title: XWorkTech
+    links:
+      - { label: Home, url: 'https://xworktech.com/' }
+      - { label: Console, url: 'https://console.svc.plus/panel' }

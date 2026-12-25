@@ -1,6 +1,7 @@
 SHELL := /usr/bin/env bash
 
 KNOWLEDGE_REPO ?= ../knowledge
+EBOOKS_REPO ?=
 PAGES_OUT ?= ./dist-pages
 
 .PHONY: test test-worker build-pages
@@ -13,4 +14,4 @@ test-worker:
 
 build-pages:
 	rm -rf "$(PAGES_OUT)"
-	sites/blogs-oink/build-pages.sh "$(KNOWLEDGE_REPO)" "$(PAGES_OUT)" all
+	sites/build-pages.sh "$(KNOWLEDGE_REPO)" "$(PAGES_OUT)" all "$(EBOOKS_REPO)"

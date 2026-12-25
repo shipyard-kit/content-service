@@ -27,16 +27,18 @@ check_not_found() {
 health="$(curl -fsS --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$worker/healthz")"
 grep -q '"runtime":"cloudflare-worker"' <<<"$health"
 for origin in "$worker" https://xworktech.com; do
-  for route in /docs/ /docs/index.md /docs/llms.txt /docs/sitemap.xml /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt /ebooks/ /ebooks/index.md /ebooks/llms.txt "$history" "$bilingual" "${bilingual}index.md"; do
+  for route in /docs/ /docs/index.md /docs/llms.txt /docs/sitemap.xml /docs/navigation.json /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt /ebooks/ /ebooks/index.md /ebooks/llms.txt /ebooks/sitemap.xml /ebooks/it-history/ /ebooks/it-history/index.md "$history" "$bilingual" "${bilingual}index.md"; do
     edge_headers "$origin$route"
   done
   check_redirect "$origin/blog" "/blogs/"
   check_not_found "$origin/docs/ebooks"
   # The filenames come from the validated production bundle, including the hashes.
-  for pattern in 'css/*.css' 'js/*.js' 'offline-search-index.*.json'; do
-    while IFS= read -r file; do
-      edge_headers "$origin/${file#dist-pages/}"
-    done < <(compgen -G "dist-pages/blogs/$pattern")
+  for section in docs blogs ebooks; do
+    for pattern in 'css/*.css' 'js/*.js' 'offline-search-index.*.json'; do
+      while IFS= read -r file; do
+        edge_headers "$origin/${file#dist-pages/}"
+      done < <(compgen -G "dist-pages/$section/$pattern")
+    done
   done
   printf '%s passed content edge checks\n' "$origin"
 done

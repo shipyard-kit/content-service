@@ -1,0 +1,550 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type ebookSource struct {
+	Repository string `json:"repository"`
+	Commit     string `json:"commit"`
+	Release    string `json:"release"`
+}
+
+type ebookRelease struct {
+	Version string `json:"version"`
+}
+
+type ebookItem struct {
+	Slug     string `json:"slug"`
+	Title    string `json:"title"`
+	Version  string `json:"version"`
+	Readme   string `json:"readme"`
+	Download string `json:"download"`
+	SHA256   string `json:"sha256"`
+}
+
+type ebookCatalog struct {
+	SchemaVersion int          `json:"schemaVersion"`
+	Source        ebookSource  `json:"source"`
+	Release       ebookRelease `json:"release"`
+	Books         []ebookItem  `json:"books"`
+}
+
+type ebooksReport struct {
+	EbooksRevision string            `json:"ebooksRevision,omitempty"`
+	L2Enabled      bool              `json:"l2Enabled"`
+	BookCount      int               `json:"bookCount"`
+	ChapterCount   int               `json:"chapterCount"`
+	Assets         int               `json:"assets"`
+	Books          map[string]int    `json:"chaptersByBook"`
+	SkippedAssets  []string          `json:"skippedAssets,omitempty"`
+	Routes         map[string]string `json:"routes"`
+}
+
+type bookYAML struct {
+	Title    string   `yaml:"title"`
+	Subtitle string   `yaml:"subtitle"`
+	Version  string   `yaml:"version"`
+	Author   string   `yaml:"author"`
+	Chapters []string `yaml:"chapters"`
+}
+
+type chapterEntry struct {
+	Slug   string
+	Title  string
+	Body   []byte
+	SrcDir string
+	Weight int
+}
+
+func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, error) {
+	report := ebooksReport{
+		Books:  map[string]int{},
+		Routes: map[string]string{},
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return report, err
+	}
+
+	catalogPath := filepath.Join(knowledgeRepo, "ebooks", "catalog.json")
+	rawCatalog, err := os.ReadFile(catalogPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return report, nil
+		}
+		return report, fmt.Errorf("read %s: %w", catalogPath, err)
+	}
+	var catalog ebookCatalog
+	if err := json.Unmarshal(rawCatalog, &catalog); err != nil {
+		return report, fmt.Errorf("parse %s: %w", catalogPath, err)
+	}
+
+	if err := writeFile(out, "data/ebooks/catalog.json", rawCatalog); err != nil {
+		return report, err
+	}
+
+	intro := loadOptionalMarkdown(
+		filepath.Join(knowledgeRepo, "ebooks", "index.md"),
+		filepath.Join(knowledgeRepo, "ebooks", "README.md"),
+	)
+	intro = stripDuplicateH1(intro, "XWorkTech E-books Catalog")
+
+	for _, lang := range []string{"zh", "en"} {
+		title := "开源电子书与工程手册"
+		desc := "由 XWorkTech 维护并经 GitOps 静态构建发布的开源电子书、工程规范与出海实战手册，支持在线章节阅读与 Release ZIP 下载。"
+		body := intro
+		if lang == "en" {
+			title = "Open-Source E-books"
+			desc = "Open-source e-books and engineering handbooks published via GitOps with online reading and SHA-256 verified Release downloads."
+		}
+		meta := map[string]any{
+			"type":        "book",
+			"title":       title,
+			"description": desc,
+		}
+		if err := writeMarkdown(out, "content/_index."+lang+".md", meta, body); err != nil {
+			return report, err
+		}
+	}
+
+	if strings.TrimSpace(ebooksRepo) != "" {
+		if info, err := os.Stat(filepath.Join(ebooksRepo, "books")); err == nil && info.IsDir() {
+			report.L2Enabled = true
+			if rev, err := exec.Command("git", "-C", ebooksRepo, "rev-parse", "HEAD").Output(); err == nil {
+				report.EbooksRevision = strings.TrimSpace(string(rev))
+			}
+		}
+	}
+
+	for idx, book := range catalog.Books {
+		report.BookCount++
+		bookRoute := "/ebooks/" + book.Slug + "/"
+		report.Routes[bookRoute] = book.Title
+		bookDir := ""
+		if report.L2Enabled {
+			candidate := filepath.Join(ebooksRepo, "books", book.Slug)
+			if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+				bookDir = candidate
+			}
+		}
+
+		// Build book root _index.zh.md with README + download/SHA-256 metadata.
+		var rootBody []byte
+		if bookDir != "" {
+			if readmeRaw, err := os.ReadFile(filepath.Join(bookDir, "README.md")); err == nil {
+				_, body, _ := splitFrontMatter(readmeRaw)
+				rootBody = body
+			}
+		}
+		rootBody = appendBookDownloadBox(rootBody, book)
+		rootBody = rewriteBookAssets(rootBody, book.Slug, bookDir, out, &report)
+		rootBody = stripDuplicateH1(rootBody, book.Title)
+		rootBody = escapeUnsafeRawHTMLOutsideCode(rootBody)
+
+		bookMeta := map[string]any{
+			"type":        "book",
+			"title":       book.Title,
+			"description": fmt.Sprintf("%s (%s)", book.Title, book.Version),
+			"weight":      (idx + 1) * 10,
+			"url":         "/" + book.Slug + "/",
+			"params": map[string]any{
+				"slug":     book.Slug,
+				"version":  book.Version,
+				"download": book.Download,
+				"readme":   book.Readme,
+				"sha256":   book.SHA256,
+				"release":  catalog.Release.Version,
+				"commit":   catalog.Source.Commit,
+			},
+		}
+		if err := writeMarkdown(out, path.Join("content", book.Slug, "_index.zh.md"), bookMeta, rootBody); err != nil {
+			return report, err
+		}
+
+		if bookDir == "" {
+			report.Books[book.Slug] = 0
+			continue
+		}
+
+		chapters := extractBookChapters(bookDir, book.Title)
+		for _, ch := range chapters {
+			chBody := rewriteBookAssets(ch.Body, book.Slug, ch.SrcDir, out, &report)
+			chBody = stripDuplicateH1(chBody, ch.Title)
+			chBody = escapeUnsafeRawHTMLOutsideCode(chBody)
+			chURL := "/" + book.Slug + "/" + ch.Slug + "/"
+			report.Routes[chURL] = ch.Title
+			report.ChapterCount++
+			report.Books[book.Slug]++
+
+			chMeta := map[string]any{
+				"type":   "book",
+				"title":  ch.Title,
+				"weight": ch.Weight,
+				"url":    chURL,
+			}
+			chFile := path.Join("content", book.Slug, fmt.Sprintf("ch-%03d-%s.zh.md", ch.Weight, sanitizeDocFilename(ch.Slug)))
+			if err := writeMarkdown(out, chFile, chMeta, chBody); err != nil {
+				return report, fmt.Errorf("write ebook chapter %s: %w", chURL, err)
+			}
+		}
+	}
+
+	_ = baseURL
+	return report, nil
+}
+
+func appendBookDownloadBox(body []byte, book ebookItem) []byte {
+	var buf bytes.Buffer
+	buf.Write(bytes.TrimSpace(body))
+	buf.WriteString("\n\n---\n\n## 下载与校验\n\n")
+	if book.Version != "" {
+		fmt.Fprintf(&buf, "- **版本**：`%s`\n", book.Version)
+	}
+	if book.Download != "" {
+		fmt.Fprintf(&buf, "- **离线包（ZIP）**：[下载 ZIP](%s)\n", book.Download)
+	}
+	if book.Readme != "" {
+		fmt.Fprintf(&buf, "- **源码仓库**：[查看 README](%s)\n", book.Readme)
+	}
+	if book.SHA256 != "" {
+		fmt.Fprintf(&buf, "- **SHA-256**：`%s`\n", book.SHA256)
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes()
+}
+
+// extractBookChapters handles all 4 verified layouts in shipyard-kit/ebooks@922b8f22f19a
+// deterministically without executing any Python build scripts.
+func extractBookChapters(bookDir, fallbackTitle string) []chapterEntry {
+	// Pattern 1: Structured book.yml (e.g. it-history)
+	if rawYML, err := os.ReadFile(filepath.Join(bookDir, "book.yml")); err == nil {
+		var cfg bookYAML
+		if yaml.Unmarshal(rawYML, &cfg) == nil && len(cfg.Chapters) > 0 {
+			var out []chapterEntry
+			weight := 10
+			for _, rel := range []string{"front/preface.md", "front/about.md"} {
+				p := filepath.Join(bookDir, filepath.FromSlash(rel))
+				if ch, ok := readChapterFile(p, strings.TrimSuffix(path.Base(rel), ".md"), weight); ok {
+					out = append(out, ch)
+					weight += 10
+				}
+			}
+			weight = 100
+			for _, chDir := range cfg.Chapters {
+				p := filepath.Join(bookDir, "chapters", chDir, "chapter.md")
+				if ch, ok := readChapterFile(p, chDir, weight); ok {
+					out = append(out, ch)
+					weight += 10
+				}
+			}
+			weight = 900
+			for _, rel := range []string{"appendix/errata.md", "appendix/gaps.md"} {
+				p := filepath.Join(bookDir, filepath.FromSlash(rel))
+				if ch, ok := readChapterFile(p, "appendix-"+strings.TrimSuffix(path.Base(rel), ".md"), weight); ok {
+					out = append(out, ch)
+					weight += 10
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+
+	// Pattern 3: Numbered article series (e.g. indie-observer)
+	if _, err := os.Stat(filepath.Join(bookDir, "book", "intro.md")); err == nil {
+		var out []chapterEntry
+		weight := 10
+		for _, rel := range []string{"book/intro.md", "book/reading-notes.md"} {
+			p := filepath.Join(bookDir, filepath.FromSlash(rel))
+			if ch, ok := readChapterFile(p, strings.TrimSuffix(path.Base(rel), ".md"), weight); ok {
+				out = append(out, ch)
+				weight += 10
+			}
+		}
+		var drafts []string
+		srcContent := filepath.Join(bookDir, "src", "content")
+		_ = filepath.WalkDir(srcContent, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if filepath.Base(p) == "article_draft.md" {
+				drafts = append(drafts, p)
+			}
+			return nil
+		})
+		slices.Sort(drafts)
+		weight = 100
+		for _, p := range drafts {
+			slug := filepath.Base(filepath.Dir(p))
+			if ch, ok := readChapterFile(p, slug, weight); ok {
+				out = append(out, ch)
+				weight += 10
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+
+	// Pattern 2: Single compiled manuscript
+	for _, rel := range []string{
+		"src/book.md",
+		"book-chapters.md",
+		filepath.Base(bookDir) + ".md",
+	} {
+		p := filepath.Join(bookDir, filepath.FromSlash(rel))
+		if raw, err := os.ReadFile(p); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+			_, body, _ := splitFrontMatter(raw)
+			chs := splitManuscriptChapters(body, filepath.Dir(p), fallbackTitle)
+			if len(chs) > 0 {
+				return chs
+			}
+		}
+	}
+
+	// Pattern 4: sources/*.md supplemental chapters (e.g. ai-native, chuhai-first-step)
+	sourcesDir := filepath.Join(bookDir, "sources")
+	if entries, err := os.ReadDir(sourcesDir); err == nil {
+		var out []chapterEntry
+		weight := 10
+		for _, e := range entries {
+			if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
+				continue
+			}
+			slug := "src-" + sanitizeDocFilename(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())))
+			if ch, ok := readChapterFile(filepath.Join(sourcesDir, e.Name()), slug, weight); ok {
+				out = append(out, ch)
+				weight += 10
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+
+	return nil
+}
+
+func readChapterFile(filePath, slug string, weight int) (chapterEntry, bool) {
+	raw, err := os.ReadFile(filePath)
+	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
+		return chapterEntry{}, false
+	}
+	meta, body, _ := splitFrontMatter(raw)
+	title, _ := markdownMetadata(body)
+	if t, ok := meta["title"].(string); ok && strings.TrimSpace(t) != "" {
+		title = strings.TrimSpace(t)
+	}
+	if title == "" {
+		title = wordSpace.ReplaceAllString(slug, " ")
+	}
+	return chapterEntry{
+		Slug:   slug,
+		Title:  title,
+		Body:   body,
+		SrcDir: filepath.Dir(filePath),
+		Weight: weight,
+	}, true
+}
+
+func splitManuscriptChapters(body []byte, srcDir, fallbackTitle string) []chapterEntry {
+	h1 := splitByHeadingLevel(body, "# ")
+	parts := h1
+	if len(parts) < 2 {
+		h2 := splitByHeadingLevel(body, "## ")
+		if len(h2) >= 2 {
+			parts = h2
+		}
+	}
+	if len(parts) == 0 {
+		title, _ := markdownMetadata(body)
+		if title == "" {
+			title = fallbackTitle
+		}
+		return []chapterEntry{{
+			Slug:   "ch-01",
+			Title:  title,
+			Body:   body,
+			SrcDir: srcDir,
+			Weight: 10,
+		}}
+	}
+	out := make([]chapterEntry, 0, len(parts))
+	for i, part := range parts {
+		title := part.title
+		if title == "" {
+			title = fmt.Sprintf("%s · %d", fallbackTitle, i+1)
+		}
+		out = append(out, chapterEntry{
+			Slug:   fmt.Sprintf("ch-%02d", i+1),
+			Title:  title,
+			Body:   part.body,
+			SrcDir: srcDir,
+			Weight: (i + 1) * 10,
+		})
+	}
+	return out
+}
+
+type mdSection struct {
+	title string
+	body  []byte
+}
+
+func splitByHeadingLevel(body []byte, prefix string) []mdSection {
+	lines := bytes.Split(body, []byte("\n"))
+	var sections []mdSection
+	var curTitle string
+	var curLines [][]byte
+	inFence := false
+	flush := func() {
+		joined := bytes.TrimSpace(bytes.Join(curLines, []byte("\n")))
+		if len(joined) > 0 || curTitle != "" {
+			sections = append(sections, mdSection{title: curTitle, body: joined})
+		}
+	}
+	for _, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")) {
+			inFence = !inFence
+		}
+		if !inFence && bytes.HasPrefix(line, []byte(prefix)) {
+			if len(curLines) > 0 && (curTitle != "" || len(bytes.TrimSpace(bytes.Join(curLines, []byte("\n")))) > 80) {
+				flush()
+			}
+			curTitle = strings.TrimSpace(strings.TrimPrefix(string(line), prefix))
+			curLines = [][]byte{}
+			continue
+		}
+		curLines = append(curLines, line)
+	}
+	flush()
+	return sections
+}
+
+func rewriteBookAssets(body []byte, slug, srcDir, out string, report *ebooksReport) []byte {
+	if srcDir == "" {
+		return body
+	}
+	return rewriteMarkdownDestinations(body, func(dest string) string {
+		if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") ||
+			strings.HasPrefix(dest, "mailto:") || strings.HasPrefix(dest, "#") || strings.HasPrefix(dest, "/") {
+			return dest
+		}
+		u, err := url.Parse(dest)
+		if err != nil || u.Path == "" {
+			return dest
+		}
+		ext := strings.ToLower(path.Ext(u.Path))
+		if !isWebImageExt(ext) {
+			return dest
+		}
+		candidate := filepath.Clean(filepath.Join(srcDir, filepath.FromSlash(u.Path)))
+		info, err := os.Stat(candidate)
+		if err != nil || info.IsDir() {
+			report.SkippedAssets = append(report.SkippedAssets, slug+":"+dest)
+			return ""
+		}
+		if info.Size() > 5*1024*1024 {
+			report.SkippedAssets = append(report.SkippedAssets, slug+":"+dest+" (oversized)")
+			return ""
+		}
+		rel := sanitizeDocFilename(strings.TrimSuffix(path.Base(u.Path), ext)) + ext
+		destRel := path.Join("book-assets", slug, rel)
+		data, err := os.ReadFile(candidate)
+		if err != nil {
+			return ""
+		}
+		if err := writeFile(out, path.Join("static", destRel), data); err != nil {
+			return ""
+		}
+		report.Assets++
+		return "/ebooks" + escapedPath(destRel)
+	})
+}
+
+func loadOptionalMarkdown(paths ...string) []byte {
+	for _, p := range paths {
+		if raw, err := os.ReadFile(p); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+			_, body, _ := splitFrontMatter(raw)
+			return body
+		}
+	}
+	return nil
+}
+
+func stripDuplicateH1(body []byte, title string) []byte {
+	leading := bytes.TrimLeft(body, "\r\n")
+	first, rest, _ := bytes.Cut(leading, []byte("\n"))
+	if bytes.HasPrefix(first, []byte("# ")) && !bytes.Contains(first, []byte("{#")) {
+		heading, _ := markdownMetadata(first)
+		if strings.TrimSpace(heading) == strings.TrimSpace(title) {
+			return bytes.TrimLeft(rest, "\r\n")
+		}
+	}
+	return body
+}
+
+var mdDestPattern = regexp.MustCompile(`(!?\[[^\]]*\])\(([^)\s]+)(\s+"[^"]*")?\)`)
+
+func rewriteMarkdownDestinations(body []byte, fn func(string) string) []byte {
+	return mdDestPattern.ReplaceAllFunc(body, func(match []byte) []byte {
+		sub := mdDestPattern.FindSubmatch(match)
+		if len(sub) < 3 {
+			return match
+		}
+		dest := string(sub[2])
+		next := fn(dest)
+		if next == "" && bytes.HasPrefix(sub[1], []byte("!")) {
+			// Drop broken image syntax cleanly rather than emitting a 404 <img> tag.
+			return []byte{}
+		}
+		if next == "" {
+			return match
+		}
+		var buf bytes.Buffer
+		buf.Write(sub[1])
+		buf.WriteByte('(')
+		buf.WriteString(next)
+		if len(sub) >= 4 {
+			buf.Write(sub[3])
+		}
+		buf.WriteByte(')')
+		return buf.Bytes()
+	})
+}
+
+var unsafeScriptRe = regexp.MustCompile(`(?is)<\s*/?\s*(script|iframe|object|embed)\b[^>]*>`)
+
+func escapeUnsafeRawHTMLOutsideCode(body []byte) []byte {
+	lines := bytes.Split(body, []byte("\n"))
+	inFence := false
+	for i, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")) {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		lines[i] = unsafeScriptRe.ReplaceAllFunc(line, func(m []byte) []byte {
+			return []byte(strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(string(m)))
+		})
+	}
+	return bytes.Join(lines, []byte("\n"))
+}

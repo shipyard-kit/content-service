@@ -1,0 +1,13 @@
+brand:
+  name: XWorkTech
+  tagline: 云原生基础设施与工程知识中心
+columns:
+  - title: 内容
+    links:
+      - { label: 文档, url: 'https://xworktech.com/docs/' }
+      - { label: 博客, url: 'https://xworktech.com/blogs/' }
+      - { label: 电子书, url: 'https://xworktech.com/ebooks/' }
+  - title: XWorkTech
+    links:
+      - { label: 首页, url: 'https://xworktech.com/' }
+      - { label: 控制台, url: 'https://console.svc.plus/panel' }

@@ -1,0 +1,233 @@
+"""Verify unified OINK v1.9.1 static bundle (/docs/, /blogs/, /ebooks/) and emit Pages/Nginx metadata."""
+
+import argparse
+import json
+import re
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
+from xml.etree import ElementTree
+
+CANONICAL_HOST = "xworktech.com"
+BLOG_COLUMNS = (
+    "00-global", "01-id-security", "02-iac-devops", "03-observability",
+    "04-infra-platform", "05-data-ai", "06-workshops",
+)
+CF_PAGES_MAX_FILES = 18_000
+CF_PAGES_MAX_FILE_BYTES = 20 * 1024 * 1024
+CF_PAGES_MAX_REDIRECTS = 1_800
+
+
+class Page(HTMLParser):
+    def __init__(self, source: str):
+        super().__init__(convert_charrefs=True)
+        self.links = []
+        self.assets = []
+        self.canonical = None
+        self.translations = set()
+        self.template = None
+        self.template_options = set()
+        self.feed(source)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("data-blog-template"):
+            self.template = attrs["data-blog-template"]
+        if tag == "template" and attrs.get("data-blog-layout-option"):
+            self.template_options.add(attrs["data-blog-layout-option"])
+        if tag == "link" and attrs.get("href"):
+            href = attrs["href"]
+            if attrs.get("rel") == "canonical":
+                self.canonical = href
+            elif attrs.get("rel") == "alternate" and attrs.get("hreflang"):
+                self.translations.add(href)
+            elif attrs.get("rel") in {"stylesheet", "icon", "preload", "modulepreload", "apple-touch-icon"}:
+                self.assets.append(href)
+            else:
+                self.links.append(href)
+        if tag == "a" and attrs.get("href"):
+            self.links.append(attrs["href"])
+        if tag in {"img", "script", "video", "audio", "source"} and attrs.get("src"):
+            self.assets.append(attrs["src"])
+        for name, value in attrs.items():
+            if value and name in {"data-offline-search-index-json-src", "data-offline-search-body-json-src"}:
+                self.assets.append(value)
+
+
+def require(file: Path) -> Path:
+    if not file.is_file() or not file.stat().st_size:
+        raise SystemExit(f"Missing or empty: {file}")
+    return file
+
+
+def verify_section_assets(root: Path, prefix: str):
+    base = root / prefix
+    for name in ("index.html", "index.md", "llms.txt", "sitemap.xml", "navigation.json"):
+        require(base / name)
+    for pattern in ("css/*.css", "js/*.js", "offline-search-index.*.json", "webfonts/*.woff2"):
+        if not list(base.glob(pattern)):
+            raise SystemExit(f"/{prefix}/ missing generated asset matching {pattern}")
+    for css in base.rglob("*.css"):
+        for value in re.findall(r"url\(\s*['\"]?([^'\")]+)", css.read_text(encoding="utf-8")):
+            if value.startswith(("/css/", "/js/", "/webfonts/", "/fonts/")):
+                raise SystemExit(f"Root-relative asset leak in {css}: {value}")
+
+
+def verify_blogs(root: Path, blog_report: dict, template: str):
+    def path_for(route: str) -> Path:
+        return root / unquote(route.lstrip("/"))
+
+    verify_section_assets(root, "blogs")
+    blogs = root / "blogs"
+    for prefix in ("", "en/"):
+        for name in ("index.html", "index.md", "index.xml", "llms.txt", "navigation.json"):
+            require(blogs / prefix / name)
+        for column in BLOG_COLUMNS:
+            require(blogs / prefix / column / "index.html")
+        home = Page((blogs / prefix / "index.html").read_text(encoding="utf-8"))
+        if home.template != template:
+            raise SystemExit(f"blogs/{prefix} rendered {home.template}, expected {template}")
+        if home.template_options != {"journal", "topics", "reading"} - {template}:
+            raise SystemExit(f"blogs/{prefix} missing alternative blog templates")
+
+    if sum(blog_report["articles"].values()) != len(set(blog_report["pages"].values())):
+        raise SystemExit("Two knowledge blog files share the same public URL")
+
+    translations = 0
+    for route in blog_report["pages"].values():
+        file = require(path_for(route) / "index.html")
+        require(path_for(route) / "index.md")
+        page = Page(file.read_text(encoding="utf-8"))
+        if not page.canonical or unquote(page.canonical) != unquote(f"https://{CANONICAL_HOST}{route}"):
+            raise SystemExit(f"Unexpected canonical for {route}: {page.canonical}")
+        if any(item != page.canonical for item in page.translations):
+            translations += 1
+    if translations != blog_report["pairs"] * 2:
+        raise SystemExit(f"Expected {blog_report['pairs'] * 2} translated blog pages, found {translations}")
+    print(f"Verified /blogs/: {len(blog_report['pages'])} articles, {blog_report['pairs']} pairs, template={template}")
+
+
+def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
+    verify_section_assets(root, "docs")
+    sitemap = ElementTree.parse(root / "docs/sitemap.xml")
+    locations = {unquote(el.text) for el in sitemap.findall(".//{*}loc") if el.text}
+    if len(locations) < 2:
+        raise SystemExit("docs/sitemap.xml is unexpectedly sparse")
+
+    for route in docs_report.get("pages", {}):
+        rel = unquote(route.lstrip("/"))
+        require(root / rel / "index.html")
+        require(root / rel / "index.md")
+
+    if baseline_file and baseline_file.is_file():
+        expected = [line.strip() for line in baseline_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        missing = []
+        for route in expected:
+            rel = unquote(route.lstrip("/"))
+            if not (root / rel / "index.html").is_file():
+                missing.append(route)
+        if missing:
+            sample = "\n".join(missing[:25])
+            raise SystemExit(f"Baseline /docs/ route parity failed ({len(missing)} missing):\n{sample}")
+        print(f"Verified /docs/ baseline parity: {len(expected)}/{len(expected)} routes present")
+
+    print(f"Verified /docs/: {docs_report.get('pageCount', 0)} pages, {len(locations)} sitemap URLs")
+
+
+def verify_ebooks(root: Path, ebooks_report: dict):
+    verify_section_assets(root, "ebooks")
+    for route in ebooks_report.get("routes", {}):
+        rel = unquote(route.lstrip("/"))
+        require(root / rel / "index.html")
+        require(root / rel / "index.md")
+    print(
+        f"Verified /ebooks/: {ebooks_report.get('bookCount', 0)} books, "
+        f"{ebooks_report.get('chapterCount', 0)} chapters (l2={ebooks_report.get('l2Enabled')})"
+    )
+
+
+def verify_cf_quotas(root: Path):
+    total_files = 0
+    oversized = []
+    for p in root.rglob("*"):
+        if not p.is_file():
+            continue
+        total_files += 1
+        sz = p.stat().st_size
+        if sz > CF_PAGES_MAX_FILE_BYTES:
+            oversized.append((str(p.relative_to(root)), sz))
+    if total_files > CF_PAGES_MAX_FILES:
+        raise SystemExit(f"CF Pages file quota exceeded: {total_files} > {CF_PAGES_MAX_FILES}")
+    if oversized:
+        raise SystemExit(f"CF Pages single-file quota exceeded: {oversized[:10]}")
+    print(f"Verified CF Pages quotas: {total_files} files (limit {CF_PAGES_MAX_FILES}), max single file < 20 MiB")
+
+
+def write_metadata(root: Path, report: dict):
+    blog_aliases = (report.get("blogs") or {}).get("legacy") or {}
+    lines = [
+        "/ /docs/ 302",
+        "/blog /blogs/ 301",
+        "/blog/* /blogs/:splat 301",
+    ]
+    nginx_lines = [
+        "# Auto-generated from _redirects — do not edit manually.",
+        "rewrite ^/blog$ /blogs/ permanent;",
+        "rewrite ^/blog/(.*)$ /blogs/$1 permanent;",
+    ]
+    for source, target in sorted(blog_aliases.items()):
+        for form in (source.rstrip("/"), source):
+            rule = f"{form} {target} 301"
+            if len(rule) > 1000:
+                raise SystemExit(f"Pages redirect exceeds size limit: {source}")
+            lines.append(rule)
+            safe_form = form.replace('"', "")
+            safe_target = target.replace('"', "")
+            nginx_lines.append(f'location = "{safe_form}" {{ return 301 "{safe_target}"; }}')
+
+    if len(lines) > CF_PAGES_MAX_REDIRECTS:
+        raise SystemExit(f"CF Pages redirect limit exceeded: {len(lines)} > {CF_PAGES_MAX_REDIRECTS}")
+
+    (root / "_redirects").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (root / "redirects.nginx.conf").write_text("\n".join(nginx_lines) + "\n", encoding="utf-8")
+    (root / "_headers").write_text(
+        "/*\n"
+        "  Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=86400\n"
+        "  X-Content-Type-Options: nosniff\n"
+        "  X-Served-By: content-service-cf-pages\n",
+        encoding="utf-8",
+    )
+    manifest = {
+        "oinkVersion": "v1.9.1",
+        "knowledgeRevision": report.get("knowledgeRevision", ""),
+        "ebooksRevision": report.get("ebooksRevision", ""),
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "docCount": (report.get("docs") or {}).get("pageCount", 0),
+        "blogCount": len(((report.get("blogs") or {}).get("pages") or {})),
+        "ebookCount": (report.get("ebooks") or {}).get("bookCount", 0),
+        "ebookChapterCount": (report.get("ebooks") or {}).get("chapterCount", 0),
+        "baseUrl": report.get("baseUrl", f"https://{CANONICAL_HOST}"),
+    }
+    (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("template", choices=("journal", "topics", "reading"))
+    parser.add_argument("--baseline-docs-routes", type=Path, default=None)
+    parser.add_argument("--write-meta", action="store_true")
+    args = parser.parse_args()
+
+    data = json.loads(args.report.read_text(encoding="utf-8"))
+    if data.get("blogs"):
+        verify_blogs(args.bundle, data["blogs"], args.template)
+    if data.get("docs"):
+        verify_docs(args.bundle, data["docs"], args.baseline_docs_routes)
+    if data.get("ebooks"):
+        verify_ebooks(args.bundle, data["ebooks"])
+    verify_cf_quotas(args.bundle)
+    if args.write_meta:
+        write_metadata(args.bundle, data)

@@ -1,0 +1,86 @@
+baseURL: https://xworktech.com/docs/
+title: XWorkTech Docs
+defaultContentLanguage: zh
+hasCJKLanguage: true
+disablePathToLower: true
+canonifyURLs: false
+contentDir: generated/content
+staticDir: generated/static
+
+languages:
+  zh:
+    label: 简体中文
+    locale: zh-CN
+    weight: 1
+    params:
+      description: XWorkTech 产品文档与工程指南
+    menus:
+      main:
+        - { identifier: home, name: 首页, url: 'https://xworktech.com/', weight: 10, params: { root_path: / } }
+        - { identifier: docs, name: 文档, pageRef: /, weight: 20 }
+        - { identifier: blog, name: 博客, url: 'https://xworktech.com/blogs/', weight: 30, params: { root_path: /blogs/ } }
+        - { identifier: ebooks, name: 电子书, url: 'https://xworktech.com/ebooks/', weight: 35, params: { root_path: /ebooks/ } }
+        - { identifier: console, name: 控制台, url: 'https://console.svc.plus/panel', weight: 40 }
+  en:
+    label: English
+    locale: en-US
+    weight: 2
+    params:
+      description: XWorkTech product documentation and engineering guides
+    menus:
+      main:
+        - { identifier: home, name: Home, url: 'https://xworktech.com/', weight: 10, params: { root_path: / } }
+        - { identifier: docs, name: Docs, pageRef: /, weight: 20 }
+        - { identifier: blog, name: Blog, url: 'https://xworktech.com/blogs/', weight: 30, params: { root_path: /blogs/ } }
+        - { identifier: ebooks, name: E-books, url: 'https://xworktech.com/ebooks/', weight: 35, params: { root_path: /ebooks/ } }
+        - { identifier: console, name: Console, url: 'https://console.svc.plus/panel', weight: 40 }
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true
+    parser:
+      attribute:
+        block: true
+      wrapStandAloneImageWithinParagraph: false
+    extensions:
+      passthrough:
+        enable: true
+        delimiters:
+          block: [['\[', '\]'], ['$$', '$$']]
+          inline: [['\(', '\)']]
+  highlight:
+    noClasses: false
+
+params:
+  offline_search: true
+  offline_search_index: content
+  ui:
+    preset: paper
+    typography: system
+    theme_color: "#0058bd"
+    theme_color_dark: "#a5c9ff"
+    dark_mode: true
+    compare: true
+    language_suggest: false
+    version_banner: false
+    section_index: cards
+    reading_time: true
+    code_copy: true
+    image_zoom: true
+    docs_sidebar_root: home
+    quick_links: []
+
+taxonomies:
+  tag: tags
+
+outputs:
+  home: [HTML, markdown, LLMS, NAVJSON]
+  section: [HTML, markdown, print]
+  page: [HTML, markdown, print]
+
+module:
+  hugoVersion:
+    min: "0.170.0"
+  imports:
+    - path: github.com/pgsty/oink
