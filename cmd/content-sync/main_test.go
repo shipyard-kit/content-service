@@ -111,6 +111,11 @@ func TestSyncEbooksAllPatternsAndL1Fallback(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(out, "data/ebooks/catalog.json")); err != nil {
 		t.Fatalf("expected catalog.json copied to data/ebooks/: %v", err)
 	}
+	for route := range report.Routes {
+		if !strings.HasPrefix(route, "/ebooks/") {
+			t.Errorf("expected ebook route to start with /ebooks/, got %q", route)
+		}
+	}
 }
 
 func writeTestFile(t *testing.T, root, rel, content string) {

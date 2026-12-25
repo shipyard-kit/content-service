@@ -186,7 +186,7 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 			chBody = escapeHugoShortcodes(chBody)
 			chBody = escapeUnsafeRawHTMLOutsideCode(chBody)
 			chURL := "/" + book.Slug + "/" + ch.Slug + "/"
-			report.Routes[chURL] = ch.Title
+			report.Routes["/ebooks"+chURL] = ch.Title
 			report.ChapterCount++
 			report.Books[book.Slug]++
 
