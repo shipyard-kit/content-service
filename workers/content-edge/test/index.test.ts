@@ -1,6 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createApp } from "../src/index.ts";
+import { createApp, estimateMarkdownTokens, prefersMarkdown } from "../src/index.ts";
+
+function createMemoryCache(): { cache: Cache; keys: string[] } {
+  const store = new Map<string, { status: number; headers: [string, string][]; body: ArrayBuffer }>();
+  const keys: string[] = [];
+  const cache = {
+    async match(request: RequestInfo | URL): Promise<Response | undefined> {
+      const key = request instanceof Request ? request.url : String(request);
+      const entry = store.get(key);
+      if (!entry) {
+        return undefined;
+      }
+      return new Response(entry.body.slice(0), {
+        status: entry.status,
+        headers: entry.headers,
+      });
+    },
+    async put(request: RequestInfo | URL, response: Response): Promise<void> {
+      const key = request instanceof Request ? request.url : String(request);
+      keys.push(key);
+      const body = await response.arrayBuffer();
+      store.set(key, {
+        status: response.status,
+        headers: [...response.headers.entries()],
+        body,
+      });
+    },
+    async delete(request: RequestInfo | URL): Promise<boolean> {
+      const key = request instanceof Request ? request.url : String(request);
+      return store.delete(key);
+    },
+  } as unknown as Cache;
+  return { cache, keys };
+}
 
 test("GET /healthz and /readyz return worker metadata", async () => {
   const app = createApp({ cache: null });
@@ -201,4 +234,267 @@ test("unmatched paths return clean 404 without Go origin fallback", async () => 
   assert.equal(res.status, 404);
   assert.equal(res.headers.get("X-Content-Edge"), "cf-worker-not-found");
   assert.equal(res.headers.get("X-Content-Fallback"), null);
+});
+
+test("prefersMarkdown honors RFC 9110 q-values and explicit text/markdown preference", () => {
+  assert.equal(prefersMarkdown("text/markdown"), true);
+  assert.equal(prefersMarkdown("text/markdown, text/html;q=0.9"), true);
+  assert.equal(prefersMarkdown("text/markdown, text/html"), true);
+  assert.equal(prefersMarkdown("text/html;q=0.8, text/markdown;q=0.8"), true);
+  assert.equal(prefersMarkdown("text/html, text/markdown;q=0.5"), false);
+  assert.equal(prefersMarkdown("text/markdown;q=0"), false);
+  assert.equal(prefersMarkdown("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"), false);
+  assert.equal(prefersMarkdown("*/*"), false);
+  assert.equal(prefersMarkdown(null), false);
+  assert.equal(prefersMarkdown(""), false);
+});
+
+test("Accept: text/markdown fetches .../index.md and emits Agent Readiness headers", async () => {
+  const markdownBody = "# XWorkTech Docs\n\nAgent-native markdown documentation.\n";
+  const seenUrls: string[] = [];
+  const app = createApp({
+    cache: null,
+    fetchFn: async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      seenUrls.push(url);
+      if (url.endsWith("/index.md")) {
+        return new Response(markdownBody, {
+          status: 200,
+          headers: { "Content-Type": "text/markdown; charset=utf-8" },
+        });
+      }
+      return new Response("<!doctype html><html><body>HTML</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    },
+  });
+
+  const expectedTokens = String(estimateMarkdownTokens(new TextEncoder().encode(markdownBody).byteLength));
+
+  const getRes = await app.request("https://xworktech.com/docs/03-rag-server/usage/cli/", {
+    headers: { Accept: "text/markdown, text/html;q=0.8" },
+  });
+  assert.equal(getRes.status, 200);
+  assert.equal(getRes.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(getRes.headers.get("vary"), "Accept, Accept-Encoding");
+  assert.equal(getRes.headers.get("content-signal"), "search=yes, ai-train=no, ai-input=yes");
+  assert.equal(getRes.headers.get("x-markdown-tokens"), expectedTokens);
+  assert.ok(getRes.headers.get("link")?.includes('</.well-known/api-catalog>; rel="api-catalog"'));
+  assert.ok(getRes.headers.get("link")?.includes('</llms.txt>; rel="describedby"; type="text/plain"'));
+  assert.ok(getRes.headers.get("link")?.includes('</auth.md>; rel="authenticate"; type="text/markdown"'));
+  assert.ok(getRes.headers.get("link")?.includes('</.well-known/agent.json>; rel="service-meta"'));
+  assert.ok(getRes.headers.get("link")?.includes('</.well-known/mcp/server-card.json>; rel="mcp-server"'));
+  assert.equal(await getRes.text(), markdownBody);
+
+  const headRes = await app.request("https://xworktech.com/docs", {
+    method: "HEAD",
+    headers: { Accept: "text/markdown" },
+  });
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(headRes.headers.get("x-markdown-tokens"), expectedTokens);
+  assert.equal(headRes.headers.get("vary"), "Accept, Accept-Encoding");
+  assert.equal(await headRes.text(), "");
+
+  const bilingualRes = await app.request(
+    "https://xworktech.com/blogs/00-global/essays/2026-07-30-Why-I-Keep-Building-Xworkmate.zh/",
+    { headers: { Accept: "text/markdown" } },
+  );
+  assert.equal(bilingualRes.status, 200);
+  assert.equal(bilingualRes.headers.get("content-type"), "text/markdown; charset=utf-8");
+
+  assert.deepEqual(seenUrls, [
+    "https://xworktech-content-pages.pages.dev/docs/03-rag-server/usage/cli/index.md",
+    "https://xworktech-content-pages.pages.dev/docs/index.md",
+    "https://xworktech-content-pages.pages.dev/blogs/00-global/essays/2026-07-30-Why-I-Keep-Building-Xworkmate.zh/index.md",
+  ]);
+});
+
+test("Accept: text/markdown falls back cleanly to HTML when .../index.md returns 404, 5xx, HTML, or throws", async () => {
+  const cases: Array<{ name: string; mdHandler: () => Promise<Response> }> = [
+    {
+      name: "404 missing index.md",
+      mdHandler: async () => new Response("Not Found", { status: 404, headers: { "Content-Type": "text/plain" } }),
+    },
+    {
+      name: "503 transient md error",
+      mdHandler: async () => new Response("Unavailable", { status: 503, headers: { "Content-Type": "text/plain" } }),
+    },
+    {
+      name: "200 HTML SPA fallback on md path",
+      mdHandler: async () => new Response("<html>not md</html>", { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }),
+    },
+    {
+      name: "md fetch timeout",
+      mdHandler: async () => {
+        throw new Error("md timeout");
+      },
+    },
+  ];
+
+  for (const tc of cases) {
+    const app = createApp({
+      cache: null,
+      fetchFn: async (input) => {
+        if (String(input).endsWith("/index.md")) {
+          return tc.mdHandler();
+        }
+        return new Response("<!doctype html><html><body><h1>HTML Fallback</h1></body></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      },
+    });
+
+    const res = await app.request("https://xworktech.com/docs/html-only/", {
+      headers: { Accept: "text/markdown" },
+    });
+    assert.equal(res.status, 200, tc.name);
+    assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", tc.name);
+    assert.equal(res.headers.get("vary"), "Accept, Accept-Encoding", tc.name);
+    assert.equal(res.headers.get("content-signal"), "search=yes, ai-train=no, ai-input=yes", tc.name);
+    assert.ok(res.headers.get("link")?.includes('rel="api-catalog"'), tc.name);
+    assert.equal(res.headers.get("x-markdown-tokens"), null, tc.name);
+    assert.match(await res.text(), /HTML Fallback/, tc.name);
+  }
+});
+
+test("Worker Cache API keys negotiated html and md separately with zero cache pollution", async () => {
+  const { cache, keys } = createMemoryCache();
+  let mdFetches = 0;
+  let htmlFetches = 0;
+  const mdBody = "# Cached Markdown\n\nZero cache pollution.";
+  const htmlBody = "<!doctype html><html><body><h1>Cached HTML</h1></body></html>";
+
+  const app = createApp({
+    cache,
+    fetchFn: async (input) => {
+      const url = String(input);
+      if (url.endsWith("/index.md")) {
+        mdFetches += 1;
+        return new Response(mdBody, {
+          status: 200,
+          headers: { "Content-Type": "text/markdown; charset=utf-8" },
+        });
+      }
+      htmlFetches += 1;
+      return new Response(htmlBody, {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    },
+  });
+
+  // 1. MD MISS -> populates edge-format=md
+  const r1 = await app.request("https://xworktech.com/docs/", { headers: { Accept: "text/markdown" } });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-cache-status"), "MISS");
+  assert.equal(r1.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(r1.headers.get("vary"), "Accept, Accept-Encoding");
+  assert.ok(Number(r1.headers.get("x-markdown-tokens")) > 0);
+  assert.equal(await r1.text(), mdBody);
+
+  // 2. HTML MISS -> must NOT be served cached MD; populates edge-format=html
+  const r2 = await app.request("https://xworktech.com/docs/", { headers: { Accept: "text/html" } });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-cache-status"), "MISS");
+  assert.equal(r2.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(r2.headers.get("vary"), "Accept, Accept-Encoding");
+  assert.equal(r2.headers.get("x-markdown-tokens"), null);
+  assert.ok(r2.headers.get("link")?.includes('rel="api-catalog"'));
+  assert.equal(await r2.text(), htmlBody);
+
+  // 3. MD HIT -> serves cached MD without hitting Pages again
+  const r3 = await app.request("https://xworktech.com/docs/", { headers: { Accept: "text/markdown" } });
+  assert.equal(r3.status, 200);
+  assert.equal(r3.headers.get("x-cache-status"), "HIT");
+  assert.equal(r3.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(r3.headers.get("x-markdown-tokens"), r1.headers.get("x-markdown-tokens"));
+  assert.equal(await r3.text(), mdBody);
+
+  // 4. HTML HIT -> serves cached HTML without hitting Pages again
+  const r4 = await app.request("https://xworktech.com/docs/", { headers: { Accept: "text/html" } });
+  assert.equal(r4.status, 200);
+  assert.equal(r4.headers.get("x-cache-status"), "HIT");
+  assert.equal(r4.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(r4.headers.get("x-markdown-tokens"), null);
+  assert.equal(await r4.text(), htmlBody);
+
+  // 5. HEAD MD HIT -> empty body with preserved x-markdown-tokens
+  const r5 = await app.request("https://xworktech.com/docs/", {
+    method: "HEAD",
+    headers: { Accept: "text/markdown" },
+  });
+  assert.equal(r5.status, 200);
+  assert.equal(r5.headers.get("x-cache-status"), "HIT");
+  assert.equal(r5.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(r5.headers.get("x-markdown-tokens"), r1.headers.get("x-markdown-tokens"));
+  assert.equal(await r5.text(), "");
+
+  assert.equal(mdFetches, 1);
+  assert.equal(htmlFetches, 1);
+  assert.deepEqual(keys, [
+    "https://xworktech-content-pages.pages.dev/docs?edge-cache=oink-v19&edge-format=md",
+    "https://xworktech-content-pages.pages.dev/docs?edge-cache=oink-v19&edge-format=html",
+  ]);
+});
+
+test("transient 5xx on index.md falls back to HTML without poisoning the md cache", async () => {
+  const { cache } = createMemoryCache();
+  let mdAttempts = 0;
+
+  const app = createApp({
+    cache,
+    fetchFn: async (input) => {
+      if (String(input).endsWith("/index.md")) {
+        mdAttempts += 1;
+        if (mdAttempts === 1) {
+          return new Response("Upstream glitch", { status: 503, headers: { "Content-Type": "text/plain" } });
+        }
+        return new Response("# Recovered Markdown", {
+          status: 200,
+          headers: { "Content-Type": "text/markdown; charset=utf-8" },
+        });
+      }
+      return new Response("<html><body>Temporary HTML</body></html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    },
+  });
+
+  const first = await app.request("https://xworktech.com/ebooks/", { headers: { Accept: "text/markdown" } });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("content-type"), "text/html; charset=utf-8");
+
+  const second = await app.request("https://xworktech.com/ebooks/", { headers: { Accept: "text/markdown" } });
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("content-type"), "text/markdown; charset=utf-8");
+  assert.equal(await second.text(), "# Recovered Markdown");
+  assert.equal(mdAttempts, 2);
+});
+
+test("static assets ignore Accept: text/markdown and do not probe .../index.md", async () => {
+  const seenUrls: string[] = [];
+  const app = createApp({
+    cache: null,
+    fetchFn: async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      return new Response("body { color: #000; }", {
+        status: 200,
+        headers: { "Content-Type": "text/css; charset=utf-8" },
+      });
+    },
+  });
+
+  const res = await app.request("https://xworktech.com/docs/css/site.css", {
+    headers: { Accept: "text/markdown" },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/css; charset=utf-8");
+  assert.equal(res.headers.get("vary"), "Accept-Encoding");
+  assert.equal(res.headers.get("link"), null);
+  assert.deepEqual(seenUrls, ["https://xworktech-content-pages.pages.dev/docs/css/site.css"]);
 });

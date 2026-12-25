@@ -13,10 +13,79 @@ export interface ContentEdgeDeps {
 const DEFAULT_PAGES_ORIGIN = "https://xworktech-content-pages.pages.dev";
 const PUBLIC_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=86400";
 const UPSTREAM_TIMEOUT_MS = 4000;
+const CONTENT_SIGNAL = "search=yes, ai-train=no, ai-input=yes";
+const AGENT_DISCOVERY_LINK = [
+  '</.well-known/api-catalog>; rel="api-catalog"',
+  '</llms.txt>; rel="describedby"; type="text/plain"',
+  '</auth.md>; rel="authenticate"; type="text/markdown"',
+  '</.well-known/agent.json>; rel="service-meta"',
+  '</.well-known/mcp/server-card.json>; rel="mcp-server"',
+].join(", ");
 
 const STATIC_ASSET = /\.(?:css|m?js|json|xml|rss|txt|md|svg|avif|gif|png|jpe?g|webp|ico|woff2?|ttf|otf|map|wasm|pdf|mp[34]|webm|ogg)$/i;
 const FINGERPRINT = /\.[a-f0-9]{16,}\.[a-z0-9]+$/i;
 const FINGERPRINT_CACHE_CONTROL = "public, max-age=86400, s-maxage=86400";
+
+function parseAcceptQValue(params: string[]): number {
+  for (const param of params) {
+    const match = /^q\s*=\s*(.+)$/i.exec(param.trim());
+    if (!match) {
+      continue;
+    }
+    const rawValue = match[1].trim();
+    if (!rawValue) {
+      return 0;
+    }
+    const parsed = Number(rawValue);
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+  }
+  return 1;
+}
+
+/**
+ * Returns true only when `Accept` explicitly includes `text/markdown` with
+ * `q > 0` and no HTML media type (`text/html`, `application/xhtml+xml`) has a
+ * higher `q` value.
+ */
+export function prefersMarkdown(acceptHeader: string | null | undefined): boolean {
+  if (!acceptHeader || !acceptHeader.trim()) {
+    return false;
+  }
+
+  let hasMarkdown = false;
+  let markdownQ = 0;
+  let htmlQ = 0;
+
+  for (const entry of acceptHeader.split(",")) {
+    const segments = entry
+      .split(";")
+      .map((segment) => segment.trim())
+      .filter(Boolean);
+    if (segments.length === 0) {
+      continue;
+    }
+
+    const mediaType = segments[0].toLowerCase();
+    const q = parseAcceptQValue(segments.slice(1));
+
+    if (mediaType === "text/markdown") {
+      hasMarkdown = true;
+      if (q > markdownQ) {
+        markdownQ = q;
+      }
+    } else if (mediaType === "text/html" || mediaType === "application/xhtml+xml") {
+      if (q > htmlQ) {
+        htmlQ = q;
+      }
+    }
+  }
+
+  return hasMarkdown && markdownQ > 0 && markdownQ >= htmlQ;
+}
+
+export function estimateMarkdownTokens(byteLength: number): number {
+  return Math.max(1, Math.ceil(byteLength / 4));
+}
 
 function normalizeContentPath(pathname: string): string | null {
   try {
@@ -71,6 +140,7 @@ function notFoundHTML(): Response {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Content-Edge": "cf-worker-pages",
+      Vary: "Accept, Accept-Encoding",
     },
   });
 }
@@ -151,12 +221,18 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     }
 
     const asset = STATIC_ASSET.test(cleanPath);
+    const pageBasePath = cleanPath.replace(/\/$/, "");
     // Pages uses directory URLs for index.html. Retain /docs, /blogs, and /ebooks
     // 200 behavior while preserving Pages redirects for old slugs.
-    const target = new URL(`${getPagesOrigin(c.env)}${cleanPath.replace(/\/$/, "")}`);
+    const target = new URL(`${getPagesOrigin(c.env)}${pageBasePath}`);
+    const negotiatedFormat: "md" | "html" = !asset && prefersMarkdown(c.req.header("accept")) ? "md" : "html";
+    const wantsMarkdown = negotiatedFormat === "md";
     const cache = deps.cache === undefined ? getDefaultEdgeCache() : deps.cache;
     const cacheUrl = new URL(target);
     cacheUrl.searchParams.set("edge-cache", "oink-v19");
+    if (!asset) {
+      cacheUrl.searchParams.set("edge-format", negotiatedFormat);
+    }
     const cacheKey = new Request(cacheUrl, { method: "GET" });
     const head = c.req.method === "HEAD";
 
@@ -170,6 +246,59 @@ export function createApp(deps: ContentEdgeDeps = {}) {
         }
       } catch {
         // Cache lookup failure leaves the Pages origin available.
+      }
+    }
+
+    const writeCache = async (response: Response) => {
+      if (!cache || c.req.method !== "GET") {
+        return;
+      }
+      const toCache = response.clone();
+      try {
+        c.executionCtx.waitUntil(cache.put(cacheKey, toCache));
+      } catch {
+        try {
+          await cache.put(cacheKey, toCache);
+        } catch {
+          // Cache write failures should never break a live response.
+        }
+      }
+    };
+
+    let allowFallbackCache = true;
+    if (wantsMarkdown) {
+      const mdTarget = new URL(`${getPagesOrigin(c.env)}${pageBasePath}/index.md`);
+      try {
+        const mdUpstream = await fetchFn(mdTarget.toString(), {
+          redirect: "manual",
+          headers: { Accept: "text/markdown, text/plain;q=0.9, */*;q=0.1" },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+        const mdContentType = mdUpstream.headers.get("Content-Type") ?? "";
+        const mdIsHTML = /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(mdContentType);
+        if (mdUpstream.status === 200 && mdContentType && !mdIsHTML) {
+          const mdBytes = await mdUpstream.arrayBuffer();
+          const mdHeaders = new Headers({
+            "Content-Type": "text/markdown; charset=utf-8",
+            "Cache-Control": PUBLIC_CACHE_CONTROL,
+            "X-Content-Edge": "cf-worker-pages",
+            "X-Cache-Status": "MISS",
+            "X-Content-Type-Options": "nosniff",
+            Vary: "Accept, Accept-Encoding",
+            Link: AGENT_DISCOVERY_LINK,
+            "Content-Signal": CONTENT_SIGNAL,
+            "x-markdown-tokens": String(estimateMarkdownTokens(mdBytes.byteLength)),
+          });
+          const mdResponse = new Response(head ? null : mdBytes, { status: 200, headers: mdHeaders });
+          await writeCache(mdResponse);
+          return mdResponse;
+        }
+        if (mdUpstream.status >= 500) {
+          allowFallbackCache = false;
+        }
+        await mdUpstream.body?.cancel();
+      } catch {
+        allowFallbackCache = false;
       }
     }
 
@@ -196,7 +325,7 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     if (upstream.status !== 200) {
       await upstream.body?.cancel();
       if (!asset && upstream.status === 404) {
-        return head ? new Response(null, { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Edge": "cf-worker-pages" } }) : notFoundHTML();
+        return head ? new Response(null, { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Edge": "cf-worker-pages", Vary: "Accept, Accept-Encoding" } }) : notFoundHTML();
       }
       if (!asset && upstream.status >= 500) {
         return unavailable("Pages upstream error", 502, "cf-worker-error");
@@ -215,8 +344,12 @@ export function createApp(deps: ContentEdgeDeps = {}) {
       "X-Content-Edge": "cf-worker-pages",
       "X-Cache-Status": "MISS",
       "X-Content-Type-Options": "nosniff",
-      Vary: "Accept-Encoding",
+      Vary: asset ? "Accept-Encoding" : "Accept, Accept-Encoding",
     });
+    if (!asset) {
+      headers.set("Link", AGENT_DISCOVERY_LINK);
+      headers.set("Content-Signal", CONTENT_SIGNAL);
+    }
     if (contentType.toLowerCase().startsWith("image/svg+xml")) {
       headers.set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'");
     }
@@ -225,17 +358,8 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     }
     const response = new Response(head ? null : upstream.body, { status: 200, headers });
 
-    if (cache && c.req.method === "GET") {
-      const toCache = response.clone();
-      try {
-        c.executionCtx.waitUntil(cache.put(cacheKey, toCache));
-      } catch {
-        try {
-          await cache.put(cacheKey, toCache);
-        } catch {
-          // Cache write failures should never break a live response.
-        }
-      }
+    if (!wantsMarkdown || allowFallbackCache) {
+      await writeCache(response);
     }
 
     return response;

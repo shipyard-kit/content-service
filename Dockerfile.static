@@ -20,12 +20,13 @@ FROM nginx:1.27-alpine AS runtime
 
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/default.conf /etc/nginx/conf.d/default.conf
-COPY --from=precompress /build/redirects.nginx.conf /etc/nginx/conf.d/redirects.nginx.conf
+COPY --from=precompress /build/redirects.nginx.conf /etc/nginx/redirects.nginx.conf
 COPY --from=precompress /build/html/ /usr/share/nginx/html/
 
-RUN chown -R nginx:nginx /usr/share/nginx/html /etc/nginx/conf.d/redirects.nginx.conf
+RUN chown -R nginx:nginx /usr/share/nginx/html /etc/nginx/redirects.nginx.conf
 
 USER 101:101
+RUN nginx -t
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=2s --start-period=3s --retries=3 \
