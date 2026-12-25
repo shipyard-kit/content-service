@@ -26,6 +26,7 @@ COPY --from=precompress /build/html/ /usr/share/nginx/html/
 RUN chown -R nginx:nginx /usr/share/nginx/html /etc/nginx/conf.d/redirects.nginx.conf
 
 USER 101:101
+RUN nginx -t
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=2s --start-period=3s --retries=3 \
