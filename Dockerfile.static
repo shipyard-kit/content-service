@@ -1,0 +1,32 @@
+# Ultra-light immutable static fallback image for /docs/, /blogs/, /ebooks/
+# Expects a pre-validated dist-pages/ directory and redirects.nginx.conf in build context.
+FROM alpine:3.21 AS precompress
+
+WORKDIR /build
+COPY dist-pages/ /build/html/
+COPY dist-pages/redirects.nginx.conf /build/redirects.nginx.conf
+
+# Precompress text/web assets (>= 256 bytes) so runtime Nginx uses gzip_static with zero CPU overhead.
+RUN apk add --no-cache gzip findutils >/dev/null \
+    && rm -f /build/html/_headers /build/html/_redirects /build/html/redirects.nginx.conf \
+    && find /build/html -type f \
+       \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.mjs' \
+          -o -name '*.json' -o -name '*.xml' -o -name '*.rss' \
+          -o -name '*.txt' -o -name '*.md' -o -name '*.svg' \) \
+       -size +256c -print0 \
+       | xargs -0 -r gzip -9 -k
+
+FROM nginx:1.27-alpine AS runtime
+
+COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+COPY deploy/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=precompress /build/redirects.nginx.conf /etc/nginx/conf.d/redirects.nginx.conf
+COPY --from=precompress /build/html/ /usr/share/nginx/html/
+
+RUN chown -R nginx:nginx /usr/share/nginx/html /etc/nginx/conf.d/redirects.nginx.conf
+
+USER 101:101
+EXPOSE 8080
+
+HEALTHCHECK --interval=15s --timeout=2s --start-period=3s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1

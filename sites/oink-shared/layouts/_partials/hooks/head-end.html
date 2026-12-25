@@ -1,0 +1,59 @@
+{{- if or .IsPage .IsHome .IsSection -}}
+  {{- $schema := dict "@context" "https://schema.org" "url" .Permalink "inLanguage" .Site.Language.Locale -}}
+  {{- if eq .Type "blog" -}}
+    {{- if .IsPage -}}
+      {{- $schema = merge $schema (dict
+        "@type" "BlogPosting"
+        "headline" .Title
+        "description" .Description
+        "mainEntityOfPage" .Permalink
+        "datePublished" (.Date.Format "2006-01-02")
+        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+      {{- with .Params.author -}}
+        {{- if eq (printf "%T" .) "string" -}}
+          {{- $schema = merge $schema (dict "author" (dict "@type" "Person" "name" .)) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- else -}}
+      {{- $schema = merge $schema (dict "@type" "Blog" "name" .Title "description" .Description) -}}
+    {{- end -}}
+  {{- else if eq .Type "docs" -}}
+    {{- if .IsPage -}}
+      {{- $schema = merge $schema (dict
+        "@type" "TechArticle"
+        "headline" .Title
+        "description" .Description
+        "mainEntityOfPage" .Permalink
+        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+    {{- else -}}
+      {{- $schema = merge $schema (dict "@type" "CollectionPage" "name" .Title "description" .Description) -}}
+    {{- end -}}
+  {{- else if eq .Type "book" -}}
+    {{- if .IsHome -}}
+      {{- $schema = merge $schema (dict "@type" "CollectionPage" "name" .Title "description" .Description) -}}
+    {{- else if .IsSection -}}
+      {{- $schema = merge $schema (dict
+        "@type" "Book"
+        "name" .Title
+        "description" .Description
+        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+    {{- else -}}
+      {{- $schema = merge $schema (dict
+        "@type" "Chapter"
+        "name" .Title
+        "description" .Description
+        "mainEntityOfPage" .Permalink
+        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if index $schema "@type" -}}
+<script type="application/ld+json">{{ $schema | jsonify | safeJS }}</script>
+  {{- end -}}
+{{- end -}}
+{{- with site.Params.analyticsga4id }}
+<script async src="https://www.googletagmanager.com/gtag/js?id={{ . }}"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','{{ . }}');</script>
+{{- end }}
+{{- with site.Params.analyticscfsitetag }}
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"{{ . }}"}'></script>
+{{- end }}

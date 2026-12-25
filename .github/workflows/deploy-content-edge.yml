@@ -1,16 +1,16 @@
-name: Deploy Content Edge (Pages + Worker)
+name: Deploy Content Edge (Pages + Worker + Static Image)
 
 on:
   pull_request:
     branches: [main]
     paths:
-      - "cmd/static-export/**"
-      - "cmd/oink-sync/**"
-      - "sites/blogs-oink/**"
+      - "cmd/content-sync/**"
+      - "sites/**"
+      - "deploy/nginx/**"
+      - "Dockerfile.static"
       - ".github/scripts/install-content-hugo.sh"
       - ".github/scripts/smoke-content-edge.sh"
       - "internal/content/**"
-      - "internal/pages/**"
       - "internal/render/**"
       - "workers/content-edge/**"
       - "go.mod"
@@ -19,13 +19,13 @@ on:
   push:
     branches: [main]
     paths:
-      - "cmd/static-export/**"
-      - "cmd/oink-sync/**"
-      - "sites/blogs-oink/**"
+      - "cmd/content-sync/**"
+      - "sites/**"
+      - "deploy/nginx/**"
+      - "Dockerfile.static"
       - ".github/scripts/install-content-hugo.sh"
       - ".github/scripts/smoke-content-edge.sh"
       - "internal/content/**"
-      - "internal/pages/**"
       - "internal/render/**"
       - "workers/content-edge/**"
       - "go.mod"
@@ -42,7 +42,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate Go, OINK templates and Cloudflare Worker
+    name: Validate Go, OINK v1.9.1 (docs/blogs/ebooks), Worker & Static Image
     runs-on: ubuntu-latest
     steps:
       - name: Check out content-service
@@ -54,7 +54,7 @@ jobs:
           go-version: "1.25"
 
       - name: Run Go unit tests
-        run: go test ./...
+        run: go vet ./... && go test -race -count=1 ./...
 
       - name: Install Hugo Extended
         run: .github/scripts/install-content-hugo.sh
@@ -62,8 +62,19 @@ jobs:
       - name: Clone public knowledge repository with article history
         run: git clone --no-tags https://github.com/shipyard-kit/knowledge.git ./knowledge
 
+      - name: Fetch pinned shipyard-kit/ebooks source for L2 online reading
+        run: |
+          set -euo pipefail
+          EBOOKS_COMMIT="$(python3 -c 'import json; print(json.load(open("knowledge/ebooks/catalog.json"))["source"]["commit"])')"
+          EBOOKS_REPO="$(python3 -c 'import json; print(json.load(open("knowledge/ebooks/catalog.json"))["source"]["repository"])')"
+          [[ "$EBOOKS_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git init ./ebooks-src
+          git -C ./ebooks-src remote add origin "https://github.com/${EBOOKS_REPO}.git"
+          git -C ./ebooks-src fetch --depth 1 origin "$EBOOKS_COMMIT"
+          git -C ./ebooks-src checkout --detach FETCH_HEAD
+          echo "Pinned ebooks source ${EBOOKS_REPO}@${EBOOKS_COMMIT}"
+
       - name: Load analytics configuration from GitOps
-        id: analytics
         run: |
           set -euo pipefail
           curl -fsSL \
@@ -81,8 +92,17 @@ jobs:
                   print(f'Loaded {key} (len={len(val)})')
           PY
 
-      - name: Build and verify Cloudflare Pages bundle
-        run: sites/blogs-oink/build-pages.sh ./knowledge ./dist-pages all
+      - name: Build and verify unified OINK v1.9.1 Pages bundle
+        run: sites/build-pages.sh ./knowledge ./dist-pages all ./ebooks-src
+
+      - name: Smoke-build VPS static Nginx image on PR
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.static
+          push: false
+          tags: ghcr.io/shipyard-kit/content-static:pr-${{ github.run_id }}
 
       - name: Archive validated Pages bundle
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -157,7 +177,6 @@ jobs:
             kv/data/prod/serverless/cloudflare CLOUDFLARE_ACCOUNT_ID | CLOUDFLARE_ACCOUNT_ID ;
             kv/data/prod/serverless/cloudflare CLOUDFLARE_API_TOKEN | CLOUDFLARE_API_TOKEN
 
-      # Release the compatible Worker before publishing HTML that uses the new assets.
       - name: Deploy content-service-edge Worker
         working-directory: workers/content-edge
         env:
@@ -181,3 +200,50 @@ jobs:
 
       - name: Smoke-check Cloudflare Edge endpoints
         run: .github/scripts/smoke-content-edge.sh
+
+  publish-static-image:
+    name: Publish immutable VPS static Nginx image (GHCR)
+    needs: [validate]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out content-service
+        uses: actions/checkout@v4
+
+      - name: Download the validated Pages bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: content-pages
+
+      - name: Extract Pages bundle
+        run: tar -xzf content-pages.tar.gz
+
+      - name: Set up QEMU and Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch content-static image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.static
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/shipyard-kit/content-static:sha-${{ github.sha }}
+            ghcr.io/shipyard-kit/content-static:main
+
+      - name: Record immutable digest
+        run: |
+          echo "### VPS Static Fallback Image" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`ghcr.io/shipyard-kit/content-static:sha-${{ github.sha }}@${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"

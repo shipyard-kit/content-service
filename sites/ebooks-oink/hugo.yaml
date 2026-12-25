@@ -1,0 +1,88 @@
+baseURL: https://xworktech.com/ebooks/
+title: XWorkTech E-books
+defaultContentLanguage: zh
+hasCJKLanguage: true
+disablePathToLower: true
+canonifyURLs: false
+contentDir: generated/content
+staticDir: generated/static
+
+languages:
+  zh:
+    label: 简体中文
+    locale: zh-CN
+    weight: 1
+    params:
+      description: 由 XWorkTech 维护并经 GitOps 静态构建发布的开源电子书与工程手册
+    menus:
+      main:
+        - { identifier: home, name: 首页, url: 'https://xworktech.com/', weight: 10, params: { root_path: / } }
+        - { identifier: docs, name: 文档, url: 'https://xworktech.com/docs/', weight: 20, params: { root_path: /docs/ } }
+        - { identifier: blog, name: 博客, url: 'https://xworktech.com/blogs/', weight: 30, params: { root_path: /blogs/ } }
+        - { identifier: ebooks, name: 电子书, pageRef: /, weight: 35 }
+        - { identifier: console, name: 控制台, url: 'https://console.svc.plus/panel', weight: 40 }
+  en:
+    label: English
+    locale: en-US
+    weight: 2
+    params:
+      description: Open-source e-books and engineering handbooks published via GitOps
+    menus:
+      main:
+        - { identifier: home, name: Home, url: 'https://xworktech.com/', weight: 10, params: { root_path: / } }
+        - { identifier: docs, name: Docs, url: 'https://xworktech.com/docs/', weight: 20, params: { root_path: /docs/ } }
+        - { identifier: blog, name: Blog, url: 'https://xworktech.com/blogs/', weight: 30, params: { root_path: /blogs/ } }
+        - { identifier: ebooks, name: E-books, pageRef: /, weight: 35 }
+        - { identifier: console, name: Console, url: 'https://console.svc.plus/panel', weight: 40 }
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true
+    parser:
+      attribute:
+        block: true
+      wrapStandAloneImageWithinParagraph: false
+    extensions:
+      passthrough:
+        enable: true
+        delimiters:
+          block: [['\[', '\]'], ['$$', '$$']]
+          inline: [['\(', '\)']]
+  highlight:
+    noClasses: false
+
+params:
+  links:
+    missing: ignore
+  offline_search: true
+  offline_search_index: content
+  reading_width: normal
+  ui:
+    preset: paper
+    typography: system
+    theme_color: "#0058bd"
+    theme_color_dark: "#a5c9ff"
+    dark_mode: true
+    compare: false
+    language_suggest: false
+    version_banner: false
+    section_index: cards
+    reading_time: true
+    code_copy: true
+    image_zoom: true
+    quick_links: []
+
+taxonomies:
+  tag: tags
+
+outputs:
+  home: [HTML, markdown, LLMS, NAVJSON]
+  section: [HTML, markdown, BOOKMANIFEST, print]
+  page: [HTML, markdown, print]
+
+module:
+  hugoVersion:
+    min: "0.170.0"
+  imports:
+    - path: github.com/pgsty/oink

@@ -156,7 +156,7 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     const target = new URL(`${getPagesOrigin(c.env)}${cleanPath.replace(/\/$/, "")}`);
     const cache = deps.cache === undefined ? getDefaultEdgeCache() : deps.cache;
     const cacheUrl = new URL(target);
-    cacheUrl.searchParams.set("edge-cache", "oink-v1");
+    cacheUrl.searchParams.set("edge-cache", "oink-v19");
     const cacheKey = new Request(cacheUrl, { method: "GET" });
     const head = c.req.method === "HEAD";
 

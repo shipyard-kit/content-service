@@ -1,0 +1,64 @@
+{{ define "main" }}
+{{- $catalog := .Site.Data.ebooks.catalog -}}
+{{- $isEN := eq .Language.Lang "en" -}}
+<main class="xworktech-ebooks-shelf">
+  <header class="xworktech-blog-masthead">
+    <div>
+      <h1>{{ .Title }}</h1>
+      {{ with .Description }}<p>{{ . }}</p>{{ end }}
+      {{ if $catalog }}
+        <div class="xworktech-ebooks-meta">
+          {{ with $catalog.release.version }}<span class="xworktech-ebooks-badge">Release {{ . }}</span>{{ end }}
+          {{ with $catalog.source.repository }}<span>Source: <code>{{ . }}</code></span>{{ end }}
+          {{ with $catalog.source.commit }}<span>Commit: <code>{{ substr . 0 12 }}</code></span>{{ end }}
+        </div>
+      {{ end }}
+    </div>
+  </header>
+
+  {{ if .Content }}
+  <section class="xworktech-ebooks-intro">
+    {{ .Content }}
+  </section>
+  {{ end }}
+
+  <section aria-labelledby="ebooks-catalog-heading">
+    <h2 id="ebooks-catalog-heading">{{ if $isEN }}Catalog{{ else }}电子书目录{{ end }}{{ with $catalog.books }} ({{ len . }}){{ end }}</h2>
+    {{ if and $catalog $catalog.books }}
+      <div class="xworktech-ebooks-grid">
+        {{ range $catalog.books }}
+          {{- $slug := .slug -}}
+          {{- $bookPage := $.Site.GetPage (printf "/%s" $slug) -}}
+          <article class="xworktech-ebook-card">
+            <div>
+              {{ with .version }}<span class="xworktech-ebooks-badge">{{ . }}</span>{{ end }}
+              <h3>
+                {{ if $bookPage }}
+                  <a href="{{ $bookPage.RelPermalink }}">{{ .title }}</a>
+                {{ else }}
+                  {{ .title }}
+                {{ end }}
+              </h3>
+              <p class="xworktech-ebook-slug">{{ .slug }}</p>
+              {{ with .sha256 }}<p class="xworktech-ebook-sha" title="{{ . }}">SHA-256: {{ substr . 0 16 }}…</p>{{ end }}
+            </div>
+            <div class="xworktech-ebook-actions">
+              {{ if $bookPage }}
+                <a class="xworktech-ebook-btn xworktech-ebook-btn--primary" href="{{ $bookPage.RelPermalink }}">{{ if $isEN }}Read Online{{ else }}在线阅读{{ end }}</a>
+              {{ end }}
+              {{ with .download }}
+                <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">Download ZIP</a>
+              {{ end }}
+              {{ with .readme }}
+                <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">README</a>
+              {{ end }}
+            </div>
+          </article>
+        {{ end }}
+      </div>
+    {{ else }}
+      <p>{{ if $isEN }}No e-books are published in this catalog yet.{{ else }}当前目录暂无已发布电子书。{{ end }}</p>
+    {{ end }}
+  </section>
+</main>
+{{ end }}

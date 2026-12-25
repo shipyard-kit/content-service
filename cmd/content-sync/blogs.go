@@ -1,0 +1,476 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io/fs"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
+	"gopkg.in/yaml.v3"
+)
+
+type localized struct{ zh, en string }
+
+func (s localized) forLang(lang string) string {
+	if lang == "en" {
+		return s.en
+	}
+	return s.zh
+}
+
+type column struct {
+	key                string
+	title, description localized
+}
+
+var columns = []column{
+	{"00-global", localized{"全局观察", "Global Perspectives"}, localized{"关于 AI、产品与技术行业的观察。", "Notes on AI, products, and the technology industry."}},
+	{"01-id-security", localized{"身份与安全", "Identity & Security"}, localized{"身份认证、访问治理与安全实践。", "Authentication, access governance, and security practices."}},
+	{"02-iac-devops", localized{"IaC 与 DevOps", "IaC & DevOps"}, localized{"基础设施即代码、持续交付与运维自动化。", "Infrastructure as code, continuous delivery, and operational automation."}},
+	{"03-observability", localized{"可观测性", "Observability"}, localized{"指标、日志、链路追踪与可靠性实践。", "Metrics, logs, traces, and reliability practices."}},
+	{"04-infra-platform", localized{"基础设施与平台", "Infrastructure & Platforms"}, localized{"云、网络与平台工程实践。", "Cloud, networking, and platform engineering practices."}},
+	{"05-data-ai", localized{"数据与 AI", "Data & AI"}, localized{"数据系统、模型与智能体实践。", "Data systems, models, and agent engineering."}},
+	{"06-workshops", localized{"工作坊", "Workshops"}, localized{"技术工作坊与动手练习。", "Technical workshops and hands-on exercises."}},
+}
+
+type article struct {
+	file, stem, lang, route string
+	body                    []byte
+	meta                    map[string]any
+}
+
+type buildReport struct {
+	Revision   string            `json:"revision"`
+	Articles   map[string]int    `json:"articles"`
+	Pairs      int               `json:"pairs"`
+	Assets     int               `json:"assets"`
+	Legacy     map[string]string `json:"legacy"`
+	Pages      map[string]string `json:"pages"`
+	Unresolved []string          `json:"unresolvedSourceLinks"`
+}
+
+func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
+	revision, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
+	report := buildReport{Revision: strings.TrimSpace(string(revision)), Articles: map[string]int{}, Legacy: map[string]string{}, Pages: map[string]string{}}
+	if err != nil {
+		return report, fmt.Errorf("read knowledge revision: %w", err)
+	}
+	files := os.DirFS(repo)
+	articles := map[string]*article{}
+	translations := map[string]map[string]*article{}
+	err = fs.WalkDir(files, "content", func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if file == "content/website" && entry.IsDir() {
+			return fs.SkipDir
+		}
+		if !entry.Type().IsRegular() || !strings.EqualFold(path.Ext(file), ".md") {
+			return nil
+		}
+		raw, err := fs.ReadFile(files, file)
+		if err != nil {
+			return err
+		}
+		post, err := readArticle(file, raw)
+		if err != nil {
+			return err
+		}
+		if translations[post.stem] == nil {
+			translations[post.stem] = map[string]*article{}
+		}
+		if previous := translations[post.stem][post.lang]; previous != nil {
+			return fmt.Errorf("duplicate %s article %s and %s", post.lang, previous.file, file)
+		}
+		translations[post.stem][post.lang] = post
+		articles[file] = post
+		return nil
+	})
+	if err != nil {
+		return report, err
+	}
+
+	columnLanguages := map[string]map[string]int{}
+	for stem, variants := range translations {
+		column, _, _ := strings.Cut(stem, "/")
+		if columnLanguages[column] == nil {
+			columnLanguages[column] = map[string]int{}
+		}
+		if len(variants) == 2 {
+			report.Pairs++
+		}
+		for lang, post := range variants {
+			// The Go public route uses the complete source slug. OINK keeps it
+			// canonical even for English pages so Go can serve the same request.
+			legacySlug := strings.TrimSuffix(strings.TrimPrefix(post.file, "content/"), path.Ext(post.file))
+			post.route = blogPath(legacySlug)
+			report.Articles[lang]++
+			columnLanguages[column][lang]++
+			report.Pages[post.file] = post.route
+		}
+		if preferred := variants["zh"]; preferred != nil && blogPath(stem) != preferred.route {
+			report.Legacy[blogPath(stem)] = preferred.route
+		} else if preferred := variants["en"]; variants["zh"] == nil && preferred != nil && blogPath(stem) != preferred.route {
+			report.Legacy[blogPath(stem)] = preferred.route
+		}
+	}
+
+	dates, err := gitDates(repo)
+	if err != nil {
+		return report, err
+	}
+	if err := os.Mkdir(out, 0o755); err != nil {
+		return report, fmt.Errorf("create new output directory: %w", err)
+	}
+	for _, lang := range []string{"zh", "en"} {
+		if err := writeIndexes(out, lang, columnLanguages); err != nil {
+			return report, err
+		}
+	}
+	sync := sourceLinks{files: files, out: out, report: &report, assets: map[string]bool{}}
+	for _, file := range sortedKeys(articles) {
+		post := articles[file]
+		if _, exists := post.meta["date"]; !exists {
+			if date := dates[post.file]; date != "" {
+				post.meta["date"] = date
+			} else {
+				return report, fmt.Errorf("%s: no publication date in source or Git history", post.file)
+			}
+		}
+		sourceURL := knowledgeURL + "/blob/" + report.Revision + escapedPath(post.file)
+		// Hugo expects the decoded filename in front matter and escapes its public permalink.
+		post.meta["url"], err = url.PathUnescape(strings.TrimPrefix(post.route, "/blogs"))
+		if err != nil {
+			return report, err
+		}
+		post.meta["translationKey"] = post.stem
+		resolve := func(destination string) string {
+			return sync.resolve(post.file, destination)
+		}
+		var images []string
+		for _, image := range metadataImages(post.meta) {
+			if resolved := resolve(image); resolved != "" {
+				images = append(images, resolved)
+			}
+		}
+		if len(images) > 0 {
+			post.meta["images"] = images
+		} else {
+			delete(post.meta, "images")
+		}
+		body := rewriteLinks(post.body, resolve)
+		sourceLabel := (localized{"查看原文", "View source"}).forLang(post.lang)
+		body = fmt.Appendf(body, "\n\n---\n\n[%s](%s)\n", sourceLabel, sourceURL)
+		// Prefix the filename so Hugo never treats an original index.md as a leaf bundle.
+		// The public URL remains the original (case-sensitive) filename via url above.
+		name := path.Join("content", path.Dir(post.stem), "article-"+path.Base(post.stem)+"."+post.lang+".md")
+		if err := writeMarkdown(out, name, post.meta, body); err != nil {
+			return report, fmt.Errorf("%s: %w", post.file, err)
+		}
+	}
+	license, err := fs.ReadFile(files, "LICENSE")
+	if err != nil {
+		return report, fmt.Errorf("read knowledge license: %w", err)
+	}
+	if err := writeFile(out, "static/knowledge-license.txt", license); err != nil {
+		return report, err
+	}
+	if sync.err != nil {
+		return report, sync.err
+	}
+	report.Assets = len(sync.assets)
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return report, err
+	}
+	return report, os.WriteFile(filepath.Join(out, "report.json"), append(data, '\n'), 0o644)
+}
+
+var filenameDate = regexp.MustCompile(`^(20[0-9]{2})(?:-([0-9]{2})-([0-9]{2}))?[-_.]`)
+var wordSpace = regexp.MustCompile(`[-_]+`)
+
+func readArticle(file string, raw []byte) (*article, error) {
+	stem := strings.TrimSuffix(strings.TrimPrefix(file, "content/"), path.Ext(file))
+	var lang string
+	for _, code := range []string{"zh", "en"} {
+		if strings.HasSuffix(stem, "."+code) {
+			stem = strings.TrimSuffix(stem, "."+code)
+			lang = code
+			break
+		}
+	}
+	source, body, err := splitFrontMatter(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if err := validateSourceHTML(body); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	title, description := markdownMetadata(body)
+	if authored, ok := source["title"].(string); ok && strings.TrimSpace(authored) != "" {
+		title = authored
+	}
+	if title == "" {
+		title = wordSpace.ReplaceAllString(path.Base(stem), " ")
+	}
+	if authored, ok := source["description"].(string); ok && strings.TrimSpace(authored) != "" {
+		_, description = markdownMetadata([]byte(authored))
+		if description == "" {
+			description = authored
+		}
+	}
+	if lang == "" {
+		if authored, ok := source["lang"].(string); ok && (authored == "zh" || authored == "en") {
+			lang = authored
+		}
+	}
+	if lang == "" {
+		lang = detectLanguage(title + " " + string(body))
+	}
+
+	meta := map[string]any{"title": title, "description": description, "type": "blog", "tags": []string{}}
+	for _, key := range []string{"date", "tags", "author", "authors", "images", "image", "cover"} {
+		if value, ok := source[key]; ok && value != nil {
+			meta[key] = value
+		}
+	}
+	if date, ok := meta["date"].(string); ok && strings.TrimSpace(date) == "" {
+		delete(meta, "date")
+	}
+	if _, exists := meta["date"]; !exists {
+		if match := filenameDate.FindStringSubmatch(path.Base(stem)); match != nil && match[2] != "" {
+			candidate := strings.Join(match[1:], "-")
+			if _, err := time.Parse(time.DateOnly, candidate); err == nil {
+				meta["date"] = candidate
+			}
+		} else if match != nil {
+			// Keep a year-only filename as a year hint. Git supplies the actual day.
+			meta["source_year"] = match[1]
+		}
+	}
+	key, _, _ := strings.Cut(stem, "/")
+	for _, col := range columns {
+		if col.key == key {
+			meta["categories"] = []string{col.title.forLang(lang)}
+			break
+		}
+	}
+	if _, ok := meta["categories"]; !ok {
+		meta["categories"] = []string{wordSpace.ReplaceAllString(key, " ")}
+	}
+	// Hugo supplies the page H1 from front matter. A matching source H1
+	// would otherwise appear twice in the article and in the Markdown output.
+	leading := bytes.TrimLeft(body, "\r\n")
+	first, rest, _ := bytes.Cut(leading, []byte("\n"))
+	if bytes.HasPrefix(first, []byte("# ")) && !bytes.Contains(first, []byte("{#")) {
+		if heading, _ := markdownMetadata(first); heading == title {
+			body = bytes.TrimLeft(rest, "\r\n")
+		}
+	}
+	return &article{file: file, stem: stem, lang: lang, body: body, meta: meta}, nil
+}
+
+var legacyScalar = regexp.MustCompile(`(?m)^(?:title|description|author): [^\n]+$`)
+
+func splitFrontMatter(raw []byte) (map[string]any, []byte, error) {
+	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+	lines := bytes.SplitAfter(raw, []byte("\n"))
+	meta := map[string]any{}
+	if string(bytes.TrimSpace(lines[0])) != "---" {
+		return meta, raw, nil
+	}
+	for i, line := range lines[1:] {
+		if string(bytes.TrimSpace(line)) != "---" && string(bytes.TrimSpace(line)) != "..." {
+			continue
+		}
+		header := bytes.Join(lines[1:i+1], nil)
+		if err := yaml.Unmarshal(header, &meta); err != nil {
+			// Some older entries used an unquoted colon in a plain description.
+			// Quote those scalar values and let YAML validate the rest.
+			repaired := legacyScalar.ReplaceAllFunc(header, func(line []byte) []byte {
+				key, value, _ := bytes.Cut(line, []byte(": "))
+				if !bytes.Contains(value, []byte(": ")) || bytes.ContainsAny(value[:1], "'\"|>") {
+					return line
+				}
+				quoted, _ := json.Marshal(string(value))
+				return append(append(bytes.Clone(key), ": "...), quoted...)
+			})
+			meta = map[string]any{}
+			if repairErr := yaml.Unmarshal(repaired, &meta); repairErr != nil {
+				return nil, nil, err
+			}
+		}
+		return meta, bytes.Join(lines[i+2:], nil), nil
+	}
+	// A Markdown horizontal rule can also start a document.
+	return meta, raw, nil
+}
+
+func markdownMetadata(body []byte) (title, description string) {
+	tree := goldmark.DefaultParser().Parse(text.NewReader(body))
+	_ = ast.Walk(tree, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch element := node.(type) {
+		case *ast.Heading:
+			if element.Level == 1 && title == "" {
+				title = plainMarkdown(element, body)
+			}
+		case *ast.Paragraph:
+			if description == "" {
+				paragraph := plainMarkdown(element, body)
+				if paragraph != "" && element.FirstChild() != nil && element.FirstChild().Kind() != ast.KindImage {
+					description = paragraph
+				}
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	if utf8.RuneCountInString(description) > 220 {
+		description = string([]rune(description)[:219]) + "…"
+	}
+	return
+}
+
+// Extract link labels and formatted text without leaking Markdown destinations into summaries.
+func plainMarkdown(node ast.Node, source []byte) string {
+	var plain strings.Builder
+	_ = ast.Walk(node, func(child ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch value := child.(type) {
+		case *ast.Text:
+			plain.Write(value.Value(source))
+			if value.SoftLineBreak() || value.HardLineBreak() {
+				plain.WriteByte(' ')
+			}
+		case *ast.String:
+			plain.Write(value.Value)
+		case *ast.AutoLink:
+			plain.Write(value.Label(source))
+		}
+		return ast.WalkContinue, nil
+	})
+	return strings.Join(strings.Fields(html.UnescapeString(plain.String())), " ")
+}
+
+func detectLanguage(body string) string {
+	var han, latin int
+	for _, r := range body {
+		switch {
+		case unicode.Is(unicode.Han, r):
+			han++
+		case unicode.Is(unicode.Latin, r):
+			latin++
+		}
+	}
+	if han == 0 && latin > 0 || han*5 < latin {
+		return "en"
+	}
+	return "zh"
+}
+
+func gitDates(repo string) (map[string]string, error) {
+	data, err := exec.Command("git", "-C", repo, "-c", "core.quotePath=false", "log", "--diff-filter=AM", "--no-renames", "--format=%x00%aI", "--name-only", "--", "content").Output()
+	if err != nil {
+		return nil, fmt.Errorf("read knowledge history: %w", err)
+	}
+	dates := map[string]string{}
+	for _, commit := range bytes.Split(data, []byte{0}) {
+		lines := strings.Split(strings.TrimSpace(string(commit)), "\n")
+		if len(lines) < 2 {
+			continue
+		}
+		if _, err := time.Parse(time.RFC3339, lines[0]); err != nil {
+			continue
+		}
+		for _, file := range lines[1:] {
+			if strings.HasPrefix(file, "content/") {
+				// git log visits older commits last. Prefer the earliest recorded date.
+				dates[file] = lines[0]
+			}
+		}
+	}
+	return dates, nil
+}
+
+func blogPath(stem string) string {
+	return "/blogs" + escapedPath(stem) + "/"
+}
+
+func escapedPath(value string) string {
+	return (&url.URL{Path: "/" + value}).EscapedPath()
+}
+
+func writeIndexes(out, lang string, columnLanguages map[string]map[string]int) error {
+	home := map[string]any{
+		"type":              "blog",
+		"title":             (localized{"工程博客", "Engineering Blog"}).forLang(lang),
+		"description":       (localized{"来自 XWorkTech 的工程实践与技术观察，涵盖云基础设施、平台工程、安全和数据智能。", "Engineering practice and technical perspectives from XWorkTech on cloud infrastructure, platforms, security, and data."}).forLang(lang),
+		"toc_taxonomies":    false,
+		"page_width":        "full",
+		"sidebar_enabled":   false,
+		"page_context_menu": false,
+		"layout_label":      (localized{"布局", "Layout"}).forLang(lang),
+		"columns_heading":   (localized{"知识专栏", "Knowledge columns"}).forLang(lang),
+		"read_article":      (localized{"阅读全文", "Read article"}).forLang(lang),
+		"all_articles":      (localized{"全部文章", "All articles"}).forLang(lang),
+		"latest_heading":    (localized{"最新文章", "Latest articles"}).forLang(lang),
+	}
+	if err := writeMarkdown(out, "content/_index."+lang+".md", home, []byte(home["description"].(string)+"\n")); err != nil {
+		return err
+	}
+	for i, col := range columns {
+		meta := map[string]any{"title": col.title.forLang(lang), "description": col.description.forLang(lang), "type": "blog", "weight": (i + 1) * 10}
+		name := path.Join("content", col.key, "_index."+lang+".md")
+		description := col.description.forLang(lang) + "\n"
+		available := columnLanguages[col.key]
+		if available[lang] == 0 {
+			switch {
+			case lang == "zh" && available["en"] > 0:
+				description += "\n本专栏目前可[用英文阅读](/blogs/en/" + col.key + "/)。\n"
+			case lang == "en" && available["zh"] > 0:
+				description += "\nThis column is currently [available in Chinese](/blogs/" + col.key + "/).\n"
+			}
+		}
+		if err := writeMarkdown(out, name, meta, []byte(description)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeMarkdown(out, file string, meta map[string]any, body []byte) error {
+	header, err := yaml.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	data := append([]byte("---\n"), header...)
+	data = append(data, "---\n\n"...)
+	data = append(data, body...)
+	return writeFile(out, file, data)
+}
+
+func writeFile(root, file string, data []byte) error {
+	target := filepath.Join(root, filepath.FromSlash(file))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(target, data, 0o644)
+}

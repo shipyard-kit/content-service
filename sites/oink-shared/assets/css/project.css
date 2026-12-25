@@ -1,0 +1,417 @@
+/* Unified XWorkTech OINK v1.9.1 stylesheet for /docs/, /blogs/, and /ebooks/ */
+[data-bs-theme="light"] .td-home:has(.xworktech-blog-index),
+html:not([data-bs-theme]) .td-home:has(.xworktech-blog-index),
+[data-bs-theme="light"] .td-home:has(.xworktech-ebooks-shelf),
+html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
+  --bs-body-bg: #fff;
+  background: var(--bs-body-bg);
+}
+
+.td-home:has(.xworktech-blog-index) .td-shell-topline,
+.td-home:has(.xworktech-ebooks-shelf) .td-shell-topline {
+  display: none;
+}
+
+.xworktech-blog-index,
+.xworktech-ebooks-shelf {
+  --blog-heading: #101c44;
+  --blog-muted: #495365;
+  --blog-rule: #e3e7ee;
+  --blog-link: #0058bd;
+  --blog-selected: #edf4fe;
+  --card-bg: #f8fafc;
+  width: min(100%, 83rem);
+  margin-inline: auto;
+  padding: clamp(1.75rem, 3vw, 3.25rem) clamp(.75rem, 3vw, 2.5rem) 3rem;
+  font-family: -apple-system, system-ui, "SF Pro Text", "SF Pro Display", "Segoe UI", sans-serif;
+}
+
+[data-bs-theme="dark"] .xworktech-blog-index,
+[data-bs-theme="dark"] .xworktech-ebooks-shelf {
+  --blog-heading: #e8eefb;
+  --blog-muted: #abb9cb;
+  --blog-rule: #344156;
+  --blog-link: #a5c9ff;
+  --blog-selected: #263752;
+  --card-bg: #182234;
+}
+
+.xworktech-blog-masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block-end: clamp(1.25rem, 3vw, 2rem);
+  border-block-end: 1px solid var(--blog-rule);
+}
+
+.xworktech-blog-masthead h1 {
+  margin-block: 0 .5rem;
+  color: var(--blog-heading);
+  font-family: inherit;
+  font-size: clamp(2.25rem, 4.5vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.12;
+}
+
+.xworktech-blog-masthead p,
+.xworktech-blog-entry p {
+  color: var(--blog-muted);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.xworktech-blog-columns {
+  display: grid;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  gap: clamp(1.5rem, 4vw, 3.25rem);
+  padding-block-start: 1.75rem;
+}
+
+.xworktech-blog-index--journal .xworktech-blog-topics {
+  border-inline-end: 1px solid var(--blog-rule);
+  padding-inline-end: 1.25rem;
+}
+
+.xworktech-blog-index h2,
+.xworktech-ebooks-shelf h2 {
+  color: var(--blog-heading);
+  font: 700 1.125rem/1.35 system-ui, sans-serif;
+  margin: 0 0 .75rem;
+}
+
+.xworktech-blog-topics ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.xworktech-blog-index a,
+.xworktech-ebooks-shelf a {
+  color: var(--blog-link);
+}
+
+.xworktech-blog-index--journal .xworktech-blog-topics a {
+  display: block;
+  padding: .625rem .75rem;
+  border-inline-start: 3px solid transparent;
+  border-radius: .25rem;
+  color: var(--blog-heading);
+  text-decoration: none;
+}
+
+.xworktech-blog-index--journal .xworktech-blog-topics a:hover,
+.xworktech-blog-index--journal .xworktech-blog-topics [aria-current="page"] {
+  color: var(--blog-link);
+  background: var(--blog-selected);
+}
+
+.xworktech-blog-index--journal .xworktech-blog-topics [aria-current="page"] {
+  border-inline-start-color: var(--blog-link);
+  font-weight: 650;
+}
+
+.xworktech-blog-entry {
+  padding-block: 1rem 1.375rem;
+  border-block-end: 1px solid var(--blog-rule);
+  overflow-wrap: anywhere;
+}
+
+.xworktech-blog-entry:first-of-type {
+  padding-block-start: .25rem;
+}
+
+.xworktech-blog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .875rem;
+  margin-block-end: .375rem;
+  color: var(--blog-muted);
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.xworktech-blog-entry .xworktech-blog-entry-title {
+  color: var(--blog-heading);
+  font: 700 clamp(1.125rem, 2vw, 1.4rem)/1.35 system-ui, sans-serif;
+  margin-block: 0 .375rem;
+}
+
+.xworktech-blog-entry .xworktech-blog-entry-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.xworktech-blog-entry .xworktech-blog-entry-title a:hover {
+  color: var(--blog-link);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+.xworktech-blog-entry p {
+  max-width: 74ch;
+  font-size: .95rem;
+}
+
+.xworktech-blog-articles .pagination {
+  flex-wrap: wrap;
+  margin-block-start: 1.5rem;
+}
+
+@media (max-width: 47.99rem) {
+  .xworktech-blog-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    padding-block-start: 1.25rem;
+  }
+
+  .xworktech-blog-index--journal .xworktech-blog-topics {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--blog-rule);
+    padding: 0 0 .875rem;
+  }
+
+  .xworktech-blog-index--journal .xworktech-blog-topics ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .125rem .5rem;
+  }
+
+  .xworktech-blog-index--journal .xworktech-blog-topics a {
+    min-height: 2.75rem;
+  }
+}
+
+.xworktech-blog-index--topics .xworktech-blog-topics {
+  margin-block: 1.75rem 2.25rem;
+}
+
+.xworktech-blog-index--topics .xworktech-blog-topics ul,
+.xworktech-blog-index--topics .xworktech-blog-entries {
+  display: grid;
+  gap: 0 clamp(1.25rem, 4vw, 3rem);
+}
+
+.xworktech-blog-index--topics .xworktech-blog-topics ul {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.xworktech-blog-index--topics .xworktech-blog-topics li {
+  border-block-end: 1px solid var(--blog-rule);
+  padding-block: .85rem 1rem;
+}
+
+.xworktech-blog-index--topics .xworktech-blog-topics a {
+  font-weight: 650;
+}
+
+.xworktech-blog-index--topics .xworktech-blog-topics p {
+  margin: .375rem 0 0;
+  color: var(--blog-muted);
+  font-size: .9rem;
+}
+
+.xworktech-blog-index--topics .xworktech-blog-entries {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.xworktech-blog-index--topics .xworktech-blog-entry:first-of-type {
+  padding-block-start: 1rem;
+}
+
+.xworktech-blog-index--reading {
+  width: min(100%, 68rem);
+}
+
+.xworktech-blog-feature {
+  padding-block: 1.5rem;
+}
+
+.xworktech-blog-feature .xworktech-blog-entry {
+  border: 0;
+  padding-block: .5rem;
+}
+
+.xworktech-blog-feature .xworktech-blog-entry-title {
+  font-size: clamp(1.45rem, 3vw, 2.25rem);
+}
+
+.xworktech-blog-read {
+  display: inline-block;
+  margin-block-start: .5rem;
+  font-weight: 650;
+}
+
+.xworktech-blog-read i {
+  margin-inline-start: .25rem;
+}
+
+.xworktech-blog-index--reading .xworktech-blog-topics {
+  border-block: 1px solid var(--blog-rule);
+  padding-block: .75rem;
+  margin-block: 0 1.75rem;
+}
+
+.xworktech-blog-index--reading .xworktech-blog-topics h2 {
+  margin-block-end: .5rem;
+}
+
+.xworktech-blog-index--reading .xworktech-blog-topics ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+}
+
+.xworktech-blog-index--reading .xworktech-blog-topics a {
+  display: inline-block;
+  padding-block: .375rem;
+}
+
+.xworktech-blog-index--reading .xworktech-blog-topics [aria-current="page"] {
+  font-weight: 650;
+  text-underline-offset: .2em;
+}
+
+@media (max-width: 56rem) {
+  .xworktech-blog-index--topics .xworktech-blog-topics ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .xworktech-blog-index--topics .xworktech-blog-entries {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.xworktech-blog-layout {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  margin-inline-start: auto;
+  font-size: .875rem;
+  color: var(--blog-muted);
+}
+
+.xworktech-blog-layout[hidden] {
+  display: none;
+}
+
+.xworktech-blog-layout select {
+  min-height: 2.75rem;
+  padding: .375rem .625rem;
+  border: 1px solid var(--blog-rule);
+  border-radius: .375rem;
+  color: var(--blog-heading);
+  background-color: var(--bs-body-bg);
+  font: inherit;
+}
+
+.xworktech-blog-layout select:focus-visible {
+  outline: 2px solid var(--blog-link);
+  outline-offset: 2px;
+}
+
+/* E-books bookshelf (L1 catalog + L2 online reading links) */
+.xworktech-ebooks-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin-block-start: .875rem;
+  font-size: .85rem;
+  color: var(--blog-muted);
+}
+
+.xworktech-ebooks-badge {
+  display: inline-block;
+  padding: .15rem .55rem;
+  border-radius: 999px;
+  background: var(--blog-selected);
+  color: var(--blog-link);
+  font-size: .78rem;
+  font-weight: 600;
+}
+
+.xworktech-ebooks-intro {
+  margin-block: 1.5rem 2rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--blog-rule);
+  border-radius: .75rem;
+  background: var(--card-bg);
+  color: var(--blog-heading);
+}
+
+.xworktech-ebooks-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  margin-block-start: 1rem;
+}
+
+.xworktech-ebook-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1.25rem;
+  border: 1px solid var(--blog-rule);
+  border-radius: .75rem;
+  background: var(--card-bg);
+}
+
+.xworktech-ebook-card h3 {
+  margin: .625rem 0 .35rem;
+  color: var(--blog-heading);
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.xworktech-ebook-card h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.xworktech-ebook-card h3 a:hover {
+  color: var(--blog-link);
+  text-decoration: underline;
+}
+
+.xworktech-ebook-slug,
+.xworktech-ebook-sha {
+  margin: .25rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .75rem;
+  color: var(--blog-muted);
+  word-break: break-all;
+}
+
+.xworktech-ebook-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block-start: 1rem;
+}
+
+.xworktech-ebook-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: .35rem .8rem;
+  border-radius: .45rem;
+  border: 1px solid var(--blog-rule);
+  background: var(--bs-body-bg);
+  color: var(--blog-heading);
+  font-size: .85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.xworktech-ebook-btn--primary {
+  background: var(--blog-link);
+  border-color: var(--blog-link);
+  color: #fff !important;
+}
+
+[data-bs-theme="dark"] .xworktech-ebook-btn--primary {
+  color: #0f172a !important;
+}
