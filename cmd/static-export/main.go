@@ -5,15 +5,63 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"html"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"docs.svc.plus/internal/content"
 	"docs.svc.plus/internal/pages"
 )
+
+var (
+	gaMeasurementIDPattern = regexp.MustCompile(`^G-[A-Z0-9]+$`)
+	cfSiteTagPattern       = regexp.MustCompile(`^[a-f0-9]{16,64}$`)
+)
+
+type analyticsConfig struct {
+	GA4ID     string
+	CFSiteTag string
+}
+
+func loadAnalyticsConfigFromEnv() analyticsConfig {
+	disabled := strings.ToLower(strings.TrimSpace(os.Getenv("ANALYTICS_DISABLED")))
+	if disabled == "1" || disabled == "true" || disabled == "yes" || disabled == "on" {
+		return analyticsConfig{}
+	}
+	gaID := strings.TrimSpace(os.Getenv("ANALYTICS_BRAND_GOOGLE_ID"))
+	if !gaMeasurementIDPattern.MatchString(gaID) {
+		gaID = ""
+	}
+	cfTag := strings.ToLower(strings.TrimSpace(os.Getenv("ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG")))
+	if !cfSiteTagPattern.MatchString(cfTag) {
+		cfTag = ""
+	}
+	return analyticsConfig{GA4ID: gaID, CFSiteTag: cfTag}
+}
+
+func injectAnalytics(doc []byte, baseURL string, cfg analyticsConfig) []byte {
+	if !strings.Contains(strings.ToLower(baseURL), "xworktech.com") {
+		return doc
+	}
+	var snippet strings.Builder
+	if cfg.GA4ID != "" && !bytes.Contains(doc, []byte(cfg.GA4ID)) {
+		escaped := html.EscapeString(cfg.GA4ID)
+		fmt.Fprintf(&snippet, "    <script async src=\"https://www.googletagmanager.com/gtag/js?id=%s\"></script>\n", escaped)
+		fmt.Fprintf(&snippet, "    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','%s');</script>\n", escaped)
+	}
+	if cfg.CFSiteTag != "" && !bytes.Contains(doc, []byte(cfg.CFSiteTag)) {
+		escaped := html.EscapeString(cfg.CFSiteTag)
+		fmt.Fprintf(&snippet, "    <script defer src=\"https://static.cloudflareinsights.com/beacon.min.js\" data-cf-beacon='{\"token\":\"%s\"}'></script>\n", escaped)
+	}
+	if snippet.Len() == 0 {
+		return doc
+	}
+	return bytes.Replace(doc, []byte("</head>"), []byte(snippet.String()+"  </head>"), 1)
+}
 
 type exportManifest struct {
 	ContentHash string `json:"contentHash"`
@@ -41,19 +89,8 @@ func main() {
 	log.Printf("exported %d docs, %d blogs, and %d ebooks to %s (hash=%s)", manifest.DocCount, manifest.BlogCount, manifest.EbookCount, *outDir, manifest.ContentHash)
 }
 
-const xworktechAnalyticsSnippet = `    <script async src="https://www.googletagmanager.com/gtag/js?id=G-8VDD1HV3XP"></script>
-    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-8VDD1HV3XP');</script>
-    <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"cfd8cbf91d9a43dfb4ff560dbda82a4d"}'></script>
-`
-
-func injectAnalytics(html []byte, baseURL string) []byte {
-	if !strings.Contains(strings.ToLower(baseURL), "xworktech.com") || bytes.Contains(html, []byte("G-8VDD1HV3XP")) {
-		return html
-	}
-	return bytes.Replace(html, []byte("</head>"), []byte(xworktechAnalyticsSnippet+"  </head>"), 1)
-}
-
 func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) {
+	analytics := loadAnalyticsConfigFromEnv()
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
 		baseURL = "https://xworktech.com"
@@ -68,7 +105,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	if err != nil {
 		return exportManifest{}, fmt.Errorf("render docs home: %w", err)
 	}
-	if err := writeDocPage(outDir, "/docs", injectAnalytics(docsHomeHTML, baseURL), "XWorkTech Documentation", ""); err != nil {
+	if err := writeDocPage(outDir, "/docs", injectAnalytics(docsHomeHTML, baseURL, analytics), "XWorkTech Documentation", ""); err != nil {
 		return exportManifest{}, err
 	}
 
@@ -81,7 +118,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 				if renderErr != nil {
 					return exportManifest{}, fmt.Errorf("render collection %s default page: %w", col.Slug, renderErr)
 				}
-				if err := writeDocPage(outDir, "/docs/"+col.Slug, injectAnalytics(html, baseURL), page.Version.Title, page.Version.Markdown); err != nil {
+				if err := writeDocPage(outDir, "/docs/"+col.Slug, injectAnalytics(html, baseURL, analytics), page.Version.Title, page.Version.Markdown); err != nil {
 					return exportManifest{}, err
 				}
 			}
@@ -104,7 +141,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 			}
 			route := "/docs/" + col.Slug + "/" + ver.Slug
 			docVersions[route] = ver.Title
-			if err := writeDocPage(outDir, route, injectAnalytics(html, baseURL), ver.Title, page.Version.Markdown); err != nil {
+			if err := writeDocPage(outDir, route, injectAnalytics(html, baseURL, analytics), ver.Title, page.Version.Markdown); err != nil {
 				return exportManifest{}, err
 			}
 		}
@@ -118,7 +155,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	if err != nil {
 		return exportManifest{}, fmt.Errorf("render blogs index: %w", err)
 	}
-	if err := writeArtifact(filepath.Join(outDir, "blogs", "index.html"), injectAnalytics(blogsHTML, baseURL)); err != nil {
+	if err := writeArtifact(filepath.Join(outDir, "blogs", "index.html"), injectAnalytics(blogsHTML, baseURL, analytics)); err != nil {
 		return exportManifest{}, err
 	}
 
@@ -137,7 +174,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 			return exportManifest{}, fmt.Errorf("render blog %s: %w", post.Slug, renderErr)
 		}
 		target := filepath.Join(outDir, "blogs", filepath.FromSlash(post.Slug), "index.html")
-		if err := writeArtifact(target, injectAnalytics(html, baseURL)); err != nil {
+		if err := writeArtifact(target, injectAnalytics(html, baseURL, analytics)); err != nil {
 			return exportManifest{}, err
 		}
 	}
@@ -153,7 +190,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	}
 	discoveryLinks := "    <link rel=\"alternate\" type=\"text/markdown\" href=\"/ebooks/index.md\">\n    <link rel=\"describedby\" type=\"text/plain\" href=\"/ebooks/llms.txt\">\n"
 	ebooksHTML = bytes.Replace(ebooksHTML, []byte("</head>"), []byte(discoveryLinks+"  </head>"), 1)
-	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.html"), injectAnalytics(ebooksHTML, baseURL)); err != nil {
+	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.html"), injectAnalytics(ebooksHTML, baseURL, analytics)); err != nil {
 		return exportManifest{}, err
 	}
 	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.md"), pages.RenderEbooksMarkdown(catalog, baseURL)); err != nil {

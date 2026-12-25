@@ -9,6 +9,10 @@ import (
 )
 
 func TestExportStaticSite(t *testing.T) {
+	t.Setenv("ANALYTICS_DISABLED", "false")
+	t.Setenv("ANALYTICS_BRAND_GOOGLE_ID", "G-TEST123456")
+	t.Setenv("ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG", "0123456789abcdef0123456789abcdef")
+
 	repoDir := t.TempDir()
 	outDir := t.TempDir()
 
@@ -92,15 +96,15 @@ func TestExportStaticSite(t *testing.T) {
 	if !strings.Contains(string(cliHTML), `rel="alternate" type="text/markdown" href="/docs/guide/usage/cli/index.md"`) {
 		t.Error("doc HTML does not advertise its Markdown representation")
 	}
-	if !strings.Contains(string(cliHTML), `G-8VDD1HV3XP`) || !strings.Contains(string(cliHTML), `cfd8cbf91d9a43dfb4ff560dbda82a4d`) {
-		t.Error("doc HTML missing xworktech.com analytics tags")
+	if !strings.Contains(string(cliHTML), `G-TEST123456`) || !strings.Contains(string(cliHTML), `0123456789abcdef0123456789abcdef`) {
+		t.Error("doc HTML missing configured xworktech.com analytics tags")
 	}
 	ebooksHTML, err := os.ReadFile(filepath.Join(outDir, "ebooks", "index.html"))
 	if err != nil {
 		t.Fatalf("read ebooks html: %v", err)
 	}
-	if !strings.Contains(string(ebooksHTML), `G-8VDD1HV3XP`) || !strings.Contains(string(ebooksHTML), `cfd8cbf91d9a43dfb4ff560dbda82a4d`) {
-		t.Error("ebooks HTML missing xworktech.com analytics tags")
+	if !strings.Contains(string(ebooksHTML), `G-TEST123456`) || !strings.Contains(string(ebooksHTML), `0123456789abcdef0123456789abcdef`) {
+		t.Error("ebooks HTML missing configured xworktech.com analytics tags")
 	}
 
 	manifestRaw, err := os.ReadFile(filepath.Join(outDir, "manifest.json"))
