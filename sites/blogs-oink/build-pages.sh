@@ -36,6 +36,12 @@ if [[ "$graph" != *'github.com/pgsty/oink@v1.8.0'* ]]; then
   exit 1
 fi
 
+analytics_disabled="$(printf '%s' "${ANALYTICS_DISABLED:-false}" | tr '[:upper:]' '[:lower:]')"
+if [[ "$analytics_disabled" != "1" && "$analytics_disabled" != "true" && "$analytics_disabled" != "yes" && "$analytics_disabled" != "on" ]]; then
+  [[ -n "${ANALYTICS_BRAND_GOOGLE_ID:-}" ]] && export HUGO_PARAMS_ANALYTICS_GA4_ID="${ANALYTICS_BRAND_GOOGLE_ID}"
+  [[ -n "${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG:-}" ]] && export HUGO_PARAMS_ANALYTICS_CF_SITE_TAG="${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG}"
+fi
+
 build() {
   local template="$1" destination="$2"
   HUGO_PARAMS_BLOGINDEXTEMPLATE="$template" hugo \

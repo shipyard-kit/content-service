@@ -62,6 +62,25 @@ jobs:
       - name: Clone public knowledge repository with article history
         run: git clone --no-tags https://github.com/shipyard-kit/knowledge.git ./knowledge
 
+      - name: Load analytics configuration from GitOps
+        id: analytics
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            "https://raw.githubusercontent.com/shipyard-platform/gitops/main/services/prod-k3s-v6/web-saas-prod/analytics-configmap.yaml" \
+            -o /tmp/analytics-configmap.yaml
+          python3 - <<'PY'
+          import os, re, pathlib
+          text = pathlib.Path('/tmp/analytics-configmap.yaml').read_text()
+          keys = ('ANALYTICS_DISABLED', 'ANALYTICS_BRAND_GOOGLE_ID', 'ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG')
+          with open(os.environ['GITHUB_ENV'], 'a') as envf:
+              for key in keys:
+                  m = re.search(rf'^\s+{key}:\s*"?([^"\n]*)"?\s*$', text, re.M)
+                  val = m.group(1).strip() if m else ''
+                  envf.write(f'{key}={val}\n')
+                  print(f'Loaded {key} (len={len(val)})')
+          PY
+
       - name: Build and verify Cloudflare Pages bundle
         run: sites/blogs-oink/build-pages.sh ./knowledge ./dist-pages all
 
