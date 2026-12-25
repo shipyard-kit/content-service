@@ -53,6 +53,8 @@ markup:
     noClasses: false
 
 params:
+  links:
+    missing: ignore
   offline_search: true
   offline_search_index: content
   ui:

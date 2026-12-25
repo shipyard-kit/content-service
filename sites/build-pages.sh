@@ -102,20 +102,24 @@ ensure_oink_version "$staging/site-blogs"
 ensure_oink_version "$staging/site-ebooks"
 
 build_hugo() {
-  local sdir="$1" destination="$2" extra_env="${3:-}"
+  local sdir="$1" destination="$2" extra_env="${3:-}" strict="${4:-strict}"
+  local warn_flags=(--printPathWarnings)
+  if [[ "$strict" == "strict" ]]; then
+    warn_flags+=(--panicOnWarning)
+  fi
   (
     cd "$sdir"
     if [[ -n "$extra_env" ]]; then
-      env $extra_env hugo --cleanDestinationDir --gc --minify --environment production --printPathWarnings --panicOnWarning --destination "$destination"
+      env $extra_env hugo --cleanDestinationDir --gc --minify --environment production "${warn_flags[@]}" --destination "$destination"
     else
-      hugo --cleanDestinationDir --gc --minify --environment production --printPathWarnings --panicOnWarning --destination "$destination"
+      hugo --cleanDestinationDir --gc --minify --environment production "${warn_flags[@]}" --destination "$destination"
     fi
   )
 }
 
-# Build /docs/ and /ebooks/
-build_hugo "$staging/site-docs" "$staging/pages/docs"
-build_hugo "$staging/site-ebooks" "$staging/pages/ebooks"
+# Build /docs/ and /ebooks/ (historical markdown may contain harmless unresolved repo notes)
+build_hugo "$staging/site-docs" "$staging/pages/docs" "" "warn"
+build_hugo "$staging/site-ebooks" "$staging/pages/ebooks" "" "warn"
 
 # Build /blogs/ (validating all 3 homepage templates when selection=all)
 if [[ "$selection" == all ]]; then

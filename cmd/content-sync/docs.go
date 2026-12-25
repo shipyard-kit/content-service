@@ -192,6 +192,9 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *docsReport, assetMap map[string]string) []byte {
 	srcAbs := filepath.Join(repo, filepath.FromSlash(ver.SourcePath))
 	body := rewriteMarkdownDestinations([]byte(ver.Markdown), func(dest string) string {
+		if strings.HasPrefix(strings.ToLower(dest), "file:") {
+			return "#"
+		}
 		if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") ||
 			strings.HasPrefix(dest, "mailto:") || strings.HasPrefix(dest, "#") || strings.HasPrefix(dest, "/") {
 			return dest

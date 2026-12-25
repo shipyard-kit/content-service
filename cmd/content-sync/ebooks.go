@@ -442,6 +442,9 @@ func rewriteBookAssets(body []byte, slug, srcDir, out string, report *ebooksRepo
 		return body
 	}
 	return rewriteMarkdownDestinations(body, func(dest string) string {
+		if strings.HasPrefix(strings.ToLower(dest), "file:") {
+			return "#"
+		}
 		if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") ||
 			strings.HasPrefix(dest, "mailto:") || strings.HasPrefix(dest, "#") || strings.HasPrefix(dest, "/") {
 			return dest
