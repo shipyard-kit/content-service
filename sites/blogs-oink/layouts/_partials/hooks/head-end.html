@@ -18,10 +18,10 @@
   {{- end -}}
 <script type="application/ld+json">{{ $schema | jsonify | safeJS }}</script>
 {{- end -}}
-{{- with site.Params.analytics.ga4_id }}
+{{- with site.Params.analyticsga4id }}
 <script async src="https://www.googletagmanager.com/gtag/js?id={{ . }}"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','{{ . }}');</script>
 {{- end }}
-{{- with site.Params.analytics.cf_site_tag }}
+{{- with site.Params.analyticscfsitetag }}
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"{{ . }}"}'></script>
 {{- end }}
