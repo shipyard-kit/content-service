@@ -41,6 +41,18 @@ func main() {
 	log.Printf("exported %d docs, %d blogs, and %d ebooks to %s (hash=%s)", manifest.DocCount, manifest.BlogCount, manifest.EbookCount, *outDir, manifest.ContentHash)
 }
 
+const xworktechAnalyticsSnippet = `    <script async src="https://www.googletagmanager.com/gtag/js?id=G-8VDD1HV3XP"></script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-8VDD1HV3XP');</script>
+    <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"cfd8cbf91d9a43dfb4ff560dbda82a4d"}'></script>
+`
+
+func injectAnalytics(html []byte, baseURL string) []byte {
+	if !strings.Contains(strings.ToLower(baseURL), "xworktech.com") || bytes.Contains(html, []byte("G-8VDD1HV3XP")) {
+		return html
+	}
+	return bytes.Replace(html, []byte("</head>"), []byte(xworktechAnalyticsSnippet+"  </head>"), 1)
+}
+
 func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
@@ -56,7 +68,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	if err != nil {
 		return exportManifest{}, fmt.Errorf("render docs home: %w", err)
 	}
-	if err := writeDocPage(outDir, "/docs", docsHomeHTML, "XWorkTech Documentation", ""); err != nil {
+	if err := writeDocPage(outDir, "/docs", injectAnalytics(docsHomeHTML, baseURL), "XWorkTech Documentation", ""); err != nil {
 		return exportManifest{}, err
 	}
 
@@ -69,7 +81,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 				if renderErr != nil {
 					return exportManifest{}, fmt.Errorf("render collection %s default page: %w", col.Slug, renderErr)
 				}
-				if err := writeDocPage(outDir, "/docs/"+col.Slug, html, page.Version.Title, page.Version.Markdown); err != nil {
+				if err := writeDocPage(outDir, "/docs/"+col.Slug, injectAnalytics(html, baseURL), page.Version.Title, page.Version.Markdown); err != nil {
 					return exportManifest{}, err
 				}
 			}
@@ -92,7 +104,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 			}
 			route := "/docs/" + col.Slug + "/" + ver.Slug
 			docVersions[route] = ver.Title
-			if err := writeDocPage(outDir, route, html, ver.Title, page.Version.Markdown); err != nil {
+			if err := writeDocPage(outDir, route, injectAnalytics(html, baseURL), ver.Title, page.Version.Markdown); err != nil {
 				return exportManifest{}, err
 			}
 		}
@@ -106,7 +118,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	if err != nil {
 		return exportManifest{}, fmt.Errorf("render blogs index: %w", err)
 	}
-	if err := writeArtifact(filepath.Join(outDir, "blogs", "index.html"), blogsHTML); err != nil {
+	if err := writeArtifact(filepath.Join(outDir, "blogs", "index.html"), injectAnalytics(blogsHTML, baseURL)); err != nil {
 		return exportManifest{}, err
 	}
 
@@ -125,7 +137,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 			return exportManifest{}, fmt.Errorf("render blog %s: %w", post.Slug, renderErr)
 		}
 		target := filepath.Join(outDir, "blogs", filepath.FromSlash(post.Slug), "index.html")
-		if err := writeArtifact(target, html); err != nil {
+		if err := writeArtifact(target, injectAnalytics(html, baseURL)); err != nil {
 			return exportManifest{}, err
 		}
 	}
@@ -141,7 +153,7 @@ func exportStaticSite(repoPath, outDir, baseURL string) (exportManifest, error) 
 	}
 	discoveryLinks := "    <link rel=\"alternate\" type=\"text/markdown\" href=\"/ebooks/index.md\">\n    <link rel=\"describedby\" type=\"text/plain\" href=\"/ebooks/llms.txt\">\n"
 	ebooksHTML = bytes.Replace(ebooksHTML, []byte("</head>"), []byte(discoveryLinks+"  </head>"), 1)
-	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.html"), ebooksHTML); err != nil {
+	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.html"), injectAnalytics(ebooksHTML, baseURL)); err != nil {
 		return exportManifest{}, err
 	}
 	if err := writeArtifact(filepath.Join(outDir, "ebooks", "index.md"), pages.RenderEbooksMarkdown(catalog, baseURL)); err != nil {
