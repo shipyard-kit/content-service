@@ -92,6 +92,16 @@ func TestExportStaticSite(t *testing.T) {
 	if !strings.Contains(string(cliHTML), `rel="alternate" type="text/markdown" href="/docs/guide/usage/cli/index.md"`) {
 		t.Error("doc HTML does not advertise its Markdown representation")
 	}
+	if !strings.Contains(string(cliHTML), `G-8VDD1HV3XP`) || !strings.Contains(string(cliHTML), `cfd8cbf91d9a43dfb4ff560dbda82a4d`) {
+		t.Error("doc HTML missing xworktech.com analytics tags")
+	}
+	ebooksHTML, err := os.ReadFile(filepath.Join(outDir, "ebooks", "index.html"))
+	if err != nil {
+		t.Fatalf("read ebooks html: %v", err)
+	}
+	if !strings.Contains(string(ebooksHTML), `G-8VDD1HV3XP`) || !strings.Contains(string(ebooksHTML), `cfd8cbf91d9a43dfb4ff560dbda82a4d`) {
+		t.Error("ebooks HTML missing xworktech.com analytics tags")
+	}
 
 	manifestRaw, err := os.ReadFile(filepath.Join(outDir, "manifest.json"))
 	if err != nil {
