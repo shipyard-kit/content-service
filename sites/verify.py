@@ -115,10 +115,24 @@ def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
     if len(locations) < 2:
         raise SystemExit("docs/sitemap.xml is unexpectedly sparse")
 
+    checked = 0
+    missing_docs = []
     for route in docs_report.get("pages", {}):
         rel = unquote(route.lstrip("/"))
-        require(root / rel / "index.html")
-        require(root / rel / "index.md")
+        html_file = root / rel / "index.html"
+        md_file = root / rel / "index.md"
+        if not html_file.is_file() or not md_file.is_file():
+            # Hugo normalizes certain CJK/mixed-case frontmatter URLs to lowercase; check lowercase fallback.
+            lower_rel = rel.lower()
+            if (root / lower_rel / "index.html").is_file() and (root / lower_rel / "index.md").is_file():
+                checked += 1
+                continue
+            missing_docs.append(route)
+            continue
+        checked += 1
+    if missing_docs:
+        sample = "\n".join(missing_docs[:20])
+        raise SystemExit(f"Missing {len(missing_docs)} docs pages:\n{sample}")
 
     if baseline_file and baseline_file.is_file():
         expected = [line.strip() for line in baseline_file.read_text(encoding="utf-8").splitlines() if line.strip()]
