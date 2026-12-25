@@ -38,8 +38,8 @@ fi
 
 analytics_disabled="$(printf '%s' "${ANALYTICS_DISABLED:-false}" | tr '[:upper:]' '[:lower:]')"
 if [[ "$analytics_disabled" != "1" && "$analytics_disabled" != "true" && "$analytics_disabled" != "yes" && "$analytics_disabled" != "on" ]]; then
-  [[ -n "${ANALYTICS_BRAND_GOOGLE_ID:-}" ]] && export HUGO_PARAMS_ANALYTICS_GA4_ID="${ANALYTICS_BRAND_GOOGLE_ID}"
-  [[ -n "${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG:-}" ]] && export HUGO_PARAMS_ANALYTICS_CF_SITE_TAG="${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG}"
+  [[ -n "${ANALYTICS_BRAND_GOOGLE_ID:-}" ]] && export HUGO_PARAMS_ANALYTICSGA4ID="${ANALYTICS_BRAND_GOOGLE_ID}"
+  [[ -n "${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG:-}" ]] && export HUGO_PARAMS_ANALYTICSCFSITETAG="${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG}"
 fi
 
 build() {
