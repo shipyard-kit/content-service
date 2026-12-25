@@ -30,7 +30,9 @@ stage_shared() {
   local target="$1"
   cp -R "$sites_dir/oink-shared"/{assets,data,layouts} "$target/"
   cp "$sites_dir/oink-shared/go.mod" "$target/go.mod"
-  [[ -f "$sites_dir/oink-shared/go.sum" ]] && cp "$sites_dir/oink-shared/go.sum" "$target/go.sum"
+  if [[ -f "$sites_dir/oink-shared/go.sum" ]]; then
+    cp "$sites_dir/oink-shared/go.sum" "$target/go.sum"
+  fi
 }
 
 stage_shared "$staging/site-docs"
@@ -38,7 +40,6 @@ cp "$sites_dir/docs-oink/hugo.yaml" "$staging/site-docs/hugo.yaml"
 
 stage_shared "$staging/site-blogs"
 cp -R "$sites_dir/blogs-oink"/{hugo.yaml,assets,data,layouts} "$staging/site-blogs/"
-[[ -f "$sites_dir/blogs-oink/go.sum" ]] && cp "$sites_dir/blogs-oink/go.sum" "$staging/site-blogs/go.sum"
 # Ensure unified v1.9.1 shared hooks/nav/css win over legacy blogs copies.
 cp "$sites_dir/oink-shared/assets/css/project.css" "$staging/site-blogs/assets/css/project.css"
 cp "$sites_dir/oink-shared/layouts/_partials/hooks/head-end.html" "$staging/site-blogs/layouts/_partials/hooks/head-end.html"
@@ -56,8 +57,12 @@ unset HUGO_MODULE_REPLACEMENTS
 # Pass analytics config from GitOps (empty when ANALYTICS_DISABLED=true or unset).
 analytics_disabled="$(printf '%s' "${ANALYTICS_DISABLED:-false}" | tr '[:upper:]' '[:lower:]')"
 if [[ "$analytics_disabled" != "1" && "$analytics_disabled" != "true" && "$analytics_disabled" != "yes" && "$analytics_disabled" != "on" ]]; then
-  [[ -n "${ANALYTICS_BRAND_GOOGLE_ID:-}" ]] && export HUGO_PARAMS_ANALYTICSGA4ID="${ANALYTICS_BRAND_GOOGLE_ID}"
-  [[ -n "${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG:-}" ]] && export HUGO_PARAMS_ANALYTICSCFSITETAG="${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG}"
+  if [[ -n "${ANALYTICS_BRAND_GOOGLE_ID:-}" ]]; then
+    export HUGO_PARAMS_ANALYTICSGA4ID="${ANALYTICS_BRAND_GOOGLE_ID}"
+  fi
+  if [[ -n "${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG:-}" ]]; then
+    export HUGO_PARAMS_ANALYTICSCFSITETAG="${ANALYTICS_BRAND_CLOUDFLARE_SITE_TAG}"
+  fi
 fi
 
 sync_args=(-mode all -repo "$knowledge" -out "$staging/generated" -base-url https://xworktech.com)
@@ -69,28 +74,32 @@ go run ./cmd/content-sync "${sync_args[@]}"
 for pair in "docs:$staging/site-docs" "blogs:$staging/site-blogs" "ebooks:$staging/site-ebooks"; do
   name="${pair%%:*}"
   sdir="${pair#*:}"
-  [[ -d "$staging/generated/$name/content" ]] && cp -R "$staging/generated/$name/content" "$sdir/generated-content"
   mkdir -p "$sdir/generated"
-  [[ -d "$staging/generated/$name/content" ]] && cp -R "$staging/generated/$name/content" "$sdir/generated/content"
-  [[ -d "$staging/generated/$name/static" ]] && cp -R "$staging/generated/$name/static" "$sdir/generated/static"
+  if [[ -d "$staging/generated/$name/content" ]]; then
+    cp -R "$staging/generated/$name/content" "$sdir/generated/content"
+  fi
+  if [[ -d "$staging/generated/$name/static" ]]; then
+    cp -R "$staging/generated/$name/static" "$sdir/generated/static"
+  fi
   if [[ -d "$staging/generated/$name/data" ]]; then
     mkdir -p "$sdir/data"
     cp -R "$staging/generated/$name/data"/* "$sdir/data/"
   fi
-  rm -rf "$sdir/generated-content"
 done
 
-check_oink_version() {
+ensure_oink_version() {
   local sdir="$1"
   local graph
-  graph="$(cd "$sdir" && hugo mod graph)"
+  graph="$(cd "$sdir" && hugo mod get github.com/pgsty/oink@v1.9.1 >/dev/null && hugo mod graph)"
   if [[ "$graph" != *'github.com/pgsty/oink@v1.9.1'* ]]; then
     echo "Unexpected Hugo module graph in $sdir: $graph" >&2
     exit 1
   fi
 }
 
-check_oink_version "$staging/site-blogs"
+ensure_oink_version "$staging/site-docs"
+ensure_oink_version "$staging/site-blogs"
+ensure_oink_version "$staging/site-ebooks"
 
 build_hugo() {
   local sdir="$1" destination="$2" extra_env="${3:-}"
