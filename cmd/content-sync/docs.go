@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -320,7 +322,11 @@ func sanitizeDocFilename(slug string) string {
 	s = nonSlugChars.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-.")
 	if s == "" {
-		return "page"
+		s = "page"
+	}
+	if s != strings.ReplaceAll(slug, "/", "--") {
+		sum := sha256.Sum256([]byte(slug))
+		s = s + "-" + hex.EncodeToString(sum[:4])
 	}
 	return s
 }

@@ -43,6 +43,14 @@ func TestSyncKnowledgeDocsAndLocalizedSiblingLinks(t *testing.T) {
 	}
 }
 
+func TestSanitizeDocFilenamePreventsCJKCollisions(t *testing.T) {
+	a := sanitizeDocFilename("platform-delivery/clusters/prod-k3s-v6/PROD-K3S-V6-模块化交付与特性规划")
+	b := sanitizeDocFilename("platform-delivery/clusters/prod-k3s-v6/PROD-K3S-V6-用户迁移操作手册")
+	if a == b {
+		t.Fatalf("expected distinct sanitized filenames for different CJK slugs, both got %q", a)
+	}
+}
+
 func TestSyncEbooksAllPatternsAndL1Fallback(t *testing.T) {
 	knowledge := t.TempDir()
 	ebooks := t.TempDir()
