@@ -228,6 +228,8 @@ func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *
 
 	// Strip duplicate leading H1 when it matches frontmatter title.
 	body = stripDuplicateH1(body, ver.Title)
+	// Neutralize Hugo shortcode delimiters ({{< ... >}} / {{% ... %}}) in plain docs prose so raw template docs never break Hugo assembly.
+	body = escapeHugoShortcodes(body)
 	// Strip unsafe script/iframe tags without breaking code examples or inline angle-bracket placeholders.
 	body = escapeUnsafeRawHTMLOutsideCode(body)
 	return body

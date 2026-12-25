@@ -183,6 +183,7 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		for _, ch := range chapters {
 			chBody := rewriteBookAssets(ch.Body, book.Slug, ch.SrcDir, out, &report)
 			chBody = stripDuplicateH1(chBody, ch.Title)
+			chBody = escapeHugoShortcodes(chBody)
 			chBody = escapeUnsafeRawHTMLOutsideCode(chBody)
 			chURL := "/" + book.Slug + "/" + ch.Slug + "/"
 			report.Routes[chURL] = ch.Title
@@ -529,6 +530,16 @@ func rewriteMarkdownDestinations(body []byte, fn func(string) string) []byte {
 }
 
 var unsafeScriptRe = regexp.MustCompile(`(?is)<\s*/?\s*(script|iframe|object|embed)\b[^>]*>`)
+
+// escapeHugoShortcodes neutralizes literal {{< / {{% delimiters (common in Go/Helm/HTML docs)
+// so Hugo renders them literally instead of attempting to execute missing shortcodes.
+func escapeHugoShortcodes(body []byte) []byte {
+	body = bytes.ReplaceAll(body, []byte("{{<"), []byte("{{</*"))
+	body = bytes.ReplaceAll(body, []byte(">}}"), []byte("*/>}}"))
+	body = bytes.ReplaceAll(body, []byte("{{%"), []byte("{{%/*"))
+	body = bytes.ReplaceAll(body, []byte("%}}"), []byte("*/%}}"))
+	return body
+}
 
 func escapeUnsafeRawHTMLOutsideCode(body []byte) []byte {
 	lines := bytes.Split(body, []byte("\n"))
