@@ -202,24 +202,34 @@ func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
 			if walkErr != nil {
 				return walkErr
 			}
+			relToCol, _ := filepath.Rel(collectionPath, path)
+			relSlash := filepath.ToSlash(relToCol)
 			if d.IsDir() {
+				if relSlash != "." && isExcludedDocDir(d.Name()) {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			if !isMarkdown(path) {
 				return nil
 			}
-			version, page, buildErr := buildDocVersion(root, name, path)
+			if isExcludedDocFile(relSlash) {
+				return nil
+			}
+			version, page, skip, buildErr := buildDocVersion(root, name, path)
 			if buildErr != nil {
 				return buildErr
+			}
+			if skip {
+				return nil
 			}
 			versions = append(versions, version)
 			if version.Language != "" {
 				pages[pageKeyWithLang(name, version.Language, version.Slug)] = page
-				if _, exists := pages[pageKey(name, version.Slug)]; !exists {
-					pages[pageKey(name, version.Slug)] = page
-				}
-			} else {
-				pages[pageKey(name, version.Slug)] = page
+			}
+			key := pageKey(name, version.Slug)
+			if existing, exists := pages[key]; !exists || preferDocPage(page, existing) {
+				pages[key] = page
 			}
 			return nil
 		})
@@ -238,6 +248,9 @@ func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
 				primary = version
 				break
 			}
+		}
+		if preferred, ok := pages[pageKey(name, defaultSlug)]; ok {
+			primary = preferred.Version
 		}
 		collections = append(collections, DocCollection{
 			Slug:               name,
@@ -470,21 +483,24 @@ func (i *Indexer) buildWebsiteHomepage() map[string]map[string]any {
 	return result
 }
 
-func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, DocPage, error) {
+func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, DocPage, bool, error) {
 	raw, err := os.ReadFile(absolutePath)
 	if err != nil {
-		return DocVersion{}, DocPage{}, err
+		return DocVersion{}, DocPage{}, false, err
 	}
 	stat, err := os.Stat(absolutePath)
 	if err != nil {
-		return DocVersion{}, DocPage{}, err
+		return DocVersion{}, DocPage{}, false, err
 	}
 	meta, body := parseFrontmatter(string(raw))
+	if isDraftMeta(meta) || isPlaceholderDoc(body) {
+		return DocVersion{}, DocPage{}, true, nil
+	}
 	html, toc, title, excerpt, err := render.RenderMarkdownWithLinks(body, func(destination string) string {
 		return resolveDocLink(docsRoot, absolutePath, destination)
 	})
 	if err != nil {
-		return DocVersion{}, DocPage{}, err
+		return DocVersion{}, DocPage{}, false, err
 	}
 	relative, _ := filepath.Rel(filepath.Join(docsRoot, collection), absolutePath)
 	slug := pickString(meta, "slug", docSlug(relative), "overview")
@@ -512,7 +528,7 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 			{Label: version.Title, Href: "/docs/" + collection + "/" + slug},
 		},
 	}
-	return version, page, nil
+	return version, page, false, nil
 }
 
 // resolveDocLink maps only existing source documents to their exported routes.
@@ -605,27 +621,123 @@ func buildBlogPost(contentRoot, absolutePath string) (BlogPost, error) {
 }
 
 func extractFrontmatterRaw(raw string) ([]byte, string) {
-	if !strings.HasPrefix(raw, "---\n") {
+	raw = strings.TrimPrefix(raw, "\ufeff")
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	if !strings.HasPrefix(normalized, "---\n") {
 		return nil, raw
 	}
-	rest := strings.TrimPrefix(raw, "---\n")
+	rest := strings.TrimPrefix(normalized, "---\n")
 	idx := strings.Index(rest, "\n---\n")
 	if idx < 0 {
+		if strings.HasSuffix(rest, "\n---") {
+			return []byte(strings.TrimSuffix(rest, "\n---")), ""
+		}
 		return nil, raw
 	}
 	return []byte(rest[:idx]), rest[idx+5:]
 }
 
+var fmMissingSpaceRe = regexp.MustCompile(`(?m)^(title|description|author|slug|lang|category|date):([^\s])`)
+
 func parseFrontmatter(raw string) (map[string]any, string) {
 	frontmatterBytes, body := extractFrontmatterRaw(raw)
 	if len(frontmatterBytes) == 0 {
-		return map[string]any{}, raw
+		return map[string]any{}, body
 	}
 	meta := map[string]any{}
 	if err := yaml.Unmarshal(frontmatterBytes, &meta); err != nil {
-		return map[string]any{}, raw
+		repaired := fmMissingSpaceRe.ReplaceAll(frontmatterBytes, []byte("$1: $2"))
+		meta = map[string]any{}
+		if repairErr := yaml.Unmarshal(repaired, &meta); repairErr != nil {
+			// Strip malformed frontmatter block so raw YAML never leaks into rendered summaries.
+			return map[string]any{}, body
+		}
 	}
 	return meta, body
+}
+
+func isDraftMeta(meta map[string]any) bool {
+	raw, ok := meta["draft"]
+	if !ok || raw == nil {
+		return false
+	}
+	switch v := raw.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	default:
+		return false
+	}
+}
+
+func isExcludedDocDir(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "tasks", "plans", "issues", "audits", "incidents", "10-tasks-archive":
+		return true
+	default:
+		return false
+	}
+}
+
+func isExcludedDocFile(relSlash string) bool {
+	lower := strings.ToLower(relSlash)
+	base := strings.ToLower(filepath.Base(relSlash))
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if strings.HasSuffix(stem, "-xhs") || strings.HasSuffix(stem, "_xhs") || strings.Contains(stem, "-xhs-") {
+		return true
+	}
+	for _, seg := range strings.Split(lower, "/") {
+		if isExcludedDocDir(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+func isPlaceholderDoc(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return true
+	}
+	if len(trimmed) < 600 {
+		if strings.Contains(trimmed, "TODO:") || strings.Contains(trimmed, "TODO：") {
+			return true
+		}
+	}
+	if len(trimmed) < 260 {
+		if strings.Contains(trimmed, "概览（已迁移）") || strings.Contains(trimmed, "（已迁移）") || strings.Contains(trimmed, "(Legacy)") {
+			return true
+		}
+	}
+	return false
+}
+
+func docPagePriority(p DocPage) int {
+	score := 0
+	lang := strings.ToLower(strings.TrimSpace(p.Version.Language))
+	src := strings.ToLower(p.Version.SourcePath)
+	switch {
+	case lang == "zh" || strings.HasSuffix(src, ".zh.md"):
+		score += 100
+	case lang == "" && containsCJK(p.Version.Title):
+		score += 60
+	case lang == "":
+		score += 40
+	case lang == "en" || strings.HasSuffix(src, ".en.md"):
+		score += 10
+	}
+	base := strings.ToLower(filepath.Base(src))
+	if base == "readme.md" || base == "overview.zh.md" {
+		score += 20
+	} else if base == "overview.md" || base == "index.md" {
+		score += 10
+	}
+	return score
+}
+
+func preferDocPage(candidate, existing DocPage) bool {
+	return docPagePriority(candidate) > docPagePriority(existing)
 }
 
 func pickString(meta map[string]any, key string, fallback string, defaultValue string) string {

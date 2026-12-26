@@ -192,3 +192,46 @@ func writeIndexerFile(t *testing.T, path, body string) {
 		t.Fatalf("write: %v", err)
 	}
 }
+
+func TestBuildDocsFiltersStubsInternalAndPrefersZh(t *testing.T) {
+	repo := t.TempDir()
+	writeIndexerFile(t, filepath.Join(repo, "docs", "get-started", "overview.en.md"), "---\ntitle: Welcome\nslug: overview\nlang: en\n---\n# Welcome\n\nEnglish intro.")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "get-started", "overview.zh.md"), "---\ntitle: 欢迎页\nslug: overview\nlang: zh\n---\n# 欢迎页\n\n中文介绍。")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "04-postgresql", "README.md"), "# PostgreSQL 服务增强版\n\n正式总览文档，介绍架构、部署与运维实践。")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "04-postgresql", "overview.md"), "# 概览（已迁移）\n\n请查看：docs/getting-started/introduction.md")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "reference", "index.md"), "---\ntitle: 参考资料总索引\ndescription:多云白皮书与规范索引\nslug: overview\nlang: zh\n---\n# 参考资料总索引\n\n正文内容。")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "01-console", "README.md"), "# Console 控制台\n\n正式控制台说明。")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "01-console", "api", "auth.md"), "# Auth\n\n- TODO: Add content specific to Auth.")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "01-console", "tasks", "t1.md"), "# Task 1\n\nInternal task.")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "01-console", "plans", "p1.md"), "# Plan 1\n\nInternal plan.")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "reference", "10-tasks-archive", "old.md"), "# Old\n\nArchive.")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "reference", "scenario-sre-xhs.md"), "# 小红书图文\n\n社媒文案。")
+	writeIndexerFile(t, filepath.Join(repo, "docs", "reference", "draft-doc.md"), "---\ntitle: Draft\ndraft: true\n---\n# Draft\n\nNot ready.")
+
+	snap, err := NewIndexer(repo).Build()
+	if err != nil {
+		t.Fatalf("build error: %v", err)
+	}
+	if got := snap.PagesByKey[pageKey("get-started", "overview")].Version.Title; got != "欢迎页" {
+		t.Errorf("expected zh title 欢迎页, got %q", got)
+	}
+	if got := snap.PagesByKey[pageKey("04-postgresql", "overview")].Version.Title; got != "PostgreSQL 服务增强版" {
+		t.Errorf("expected PostgreSQL README title, got %q", got)
+	}
+	ref := snap.PagesByKey[pageKey("reference", "overview")].Version
+	if strings.Contains(ref.Description, "---") || ref.Description != "多云白皮书与规范索引" {
+		t.Errorf("unexpected repaired description: %q", ref.Description)
+	}
+	for _, excluded := range []string{
+		pageKey("01-console", "api/auth"),
+		pageKey("01-console", "tasks/t1"),
+		pageKey("01-console", "plans/p1"),
+		pageKey("reference", "10-tasks-archive/old"),
+		pageKey("reference", "scenario-sre-xhs"),
+		pageKey("reference", "draft-doc"),
+	} {
+		if _, exists := snap.PagesByKey[excluded]; exists {
+			t.Errorf("expected %s to be excluded", excluded)
+		}
+	}
+}

@@ -104,7 +104,7 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 
 	for _, lang := range []string{"zh", "en"} {
 		title := "开源电子书与工程手册"
-		desc := "由 XWorkTech 维护并经 GitOps 静态构建发布的开源电子书、工程规范与出海实战手册，支持在线章节阅读与 Release ZIP 下载。"
+		desc := "围绕 XWorkmate、XConnect、XConnect Zero 与 Open Platform 沉淀的开源电子书、架构白皮书与工程实战手册，支持在线阅读与 SHA-256 校验包下载。"
 		body := intro
 		if lang == "en" {
 			title = "Open-Source E-books"
@@ -337,6 +337,83 @@ func extractBookChapters(bookDir, fallbackTitle string) []chapterEntry {
 		}
 	}
 
+	// Pattern 5: source/*.md single manuscript (e.g. cloud-neutral-saas)
+	sourceDir := filepath.Join(bookDir, "source")
+	if entries, err := os.ReadDir(sourceDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
+				continue
+			}
+			p := filepath.Join(sourceDir, e.Name())
+			if raw, err := os.ReadFile(p); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+				_, body, _ := splitFrontMatter(raw)
+				if chs := splitManuscriptChapters(body, sourceDir, fallbackTitle); len(chs) > 0 {
+					return chs
+				}
+			}
+		}
+	}
+
+	// Pattern 6: Multi-volume sub-books (e.g. devops-solutions/01-iac/src/book.md)
+	if entries, err := os.ReadDir(bookDir); err == nil {
+		var out []chapterEntry
+		weight := 10
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_") {
+				continue
+			}
+			for _, rel := range []string{"src/book.md", "src/manuscript.md"} {
+				p := filepath.Join(bookDir, e.Name(), filepath.FromSlash(rel))
+				if ch, ok := readChapterFile(p, sanitizeDocFilename(e.Name()), weight); ok {
+					out = append(out, ch)
+					weight += 10
+					break
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+
+	// Pattern 7: Root *.md chapter files (e.g. agent-teams-9grid, google-2026-70-tips)
+	if entries, err := os.ReadDir(bookDir); err == nil {
+		var rootMds []string
+		for _, e := range entries {
+			if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
+				continue
+			}
+			lower := strings.ToLower(e.Name())
+			if lower == "readme.md" || lower == "index.md" || strings.HasPrefix(lower, "fact-check") || lower == "v4-notes.md" || lower == "quickstart-plan.md" || strings.Contains(lower, "xhs") {
+				continue
+			}
+			rootMds = append(rootMds, e.Name())
+		}
+		slices.Sort(rootMds)
+		if len(rootMds) == 1 {
+			p := filepath.Join(bookDir, rootMds[0])
+			if raw, err := os.ReadFile(p); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+				_, body, _ := splitFrontMatter(raw)
+				if chs := splitManuscriptChapters(body, bookDir, fallbackTitle); len(chs) > 0 {
+					return chs
+				}
+			}
+		} else if len(rootMds) > 1 {
+			var out []chapterEntry
+			weight := 10
+			for _, name := range rootMds {
+				slug := sanitizeDocFilename(strings.TrimSuffix(name, filepath.Ext(name)))
+				if ch, ok := readChapterFile(filepath.Join(bookDir, name), slug, weight); ok {
+					out = append(out, ch)
+					weight += 10
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -350,8 +427,18 @@ func readChapterFile(filePath, slug string, weight int) (chapterEntry, bool) {
 	if t, ok := meta["title"].(string); ok && strings.TrimSpace(t) != "" {
 		title = strings.TrimSpace(t)
 	}
-	if title == "" {
-		title = wordSpace.ReplaceAllString(slug, " ")
+	lowerTitle := strings.ToLower(strings.TrimSpace(title))
+	if title == "" || lowerTitle == strings.ToLower(slug) || lowerTitle == strings.ToLower(wordSpace.ReplaceAllString(slug, " ")) {
+		switch strings.ToLower(slug) {
+		case "intro":
+			title = "引言"
+		case "reading-notes":
+			title = "阅读指南"
+		default:
+			if title == "" {
+				title = wordSpace.ReplaceAllString(slug, " ")
+			}
+		}
 	}
 	return chapterEntry{
 		Slug:   slug,
@@ -412,6 +499,7 @@ func splitByHeadingLevel(body []byte, prefix string) []mdSection {
 	var curTitle string
 	var curLines [][]byte
 	inFence := false
+	inColonBlock := false
 	flush := func() {
 		joined := bytes.TrimSpace(bytes.Join(curLines, []byte("\n")))
 		if len(joined) > 0 || curTitle != "" {
@@ -422,8 +510,14 @@ func splitByHeadingLevel(body []byte, prefix string) []mdSection {
 		trimmed := bytes.TrimSpace(line)
 		if bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")) {
 			inFence = !inFence
+		} else if !inFence && bytes.HasPrefix(trimmed, []byte(":::")) {
+			if inColonBlock && len(trimmed) == 3 {
+				inColonBlock = false
+			} else if !inColonBlock && len(trimmed) > 3 {
+				inColonBlock = true
+			}
 		}
-		if !inFence && bytes.HasPrefix(line, []byte(prefix)) {
+		if !inFence && !inColonBlock && bytes.HasPrefix(line, []byte(prefix)) {
 			if len(curLines) > 0 && (curTitle != "" || len(bytes.TrimSpace(bytes.Join(curLines, []byte("\n")))) > 80) {
 				flush()
 			}

@@ -38,13 +38,13 @@ type column struct {
 }
 
 var columns = []column{
-	{"00-global", localized{"全局观察", "Global Perspectives"}, localized{"关于 AI、产品与技术行业的观察。", "Notes on AI, products, and the technology industry."}},
-	{"01-id-security", localized{"身份与安全", "Identity & Security"}, localized{"身份认证、访问治理与安全实践。", "Authentication, access governance, and security practices."}},
-	{"02-iac-devops", localized{"IaC 与 DevOps", "IaC & DevOps"}, localized{"基础设施即代码、持续交付与运维自动化。", "Infrastructure as code, continuous delivery, and operational automation."}},
-	{"03-observability", localized{"可观测性", "Observability"}, localized{"指标、日志、链路追踪与可靠性实践。", "Metrics, logs, traces, and reliability practices."}},
-	{"04-infra-platform", localized{"基础设施与平台", "Infrastructure & Platforms"}, localized{"云、网络与平台工程实践。", "Cloud, networking, and platform engineering practices."}},
-	{"05-data-ai", localized{"数据与 AI", "Data & AI"}, localized{"数据系统、模型与智能体实践。", "Data systems, models, and agent engineering."}},
-	{"06-workshops", localized{"工作坊", "Workshops"}, localized{"技术工作坊与动手练习。", "Technical workshops and hands-on exercises."}},
+	{"00-global", localized{"全局观察", "Global Perspectives"}, localized{"围绕 XWorkmate、XConnect、XConnect Zero 与 Open Platform 的产品演进、AI 工作方式与行业观察。", "Product perspectives on XWorkmate, XConnect, XConnect Zero, Open Platform, and AI engineering."}},
+	{"01-id-security", localized{"身份与安全", "Identity & Security"}, localized{"零信任身份认证、Vault 凭据治理与多云安全实践。", "Zero-trust authentication, Vault credential governance, and multi-cloud security."}},
+	{"02-iac-devops", localized{"IaC 与 DevOps", "IaC & DevOps"}, localized{"Open Platform 自主部署、基础设施即代码、GitOps 与持续交付实践。", "Open Platform self-hosting, infrastructure as code, GitOps, and continuous delivery."}},
+	{"03-observability", localized{"可观测性", "Observability"}, localized{"指标、日志、链路追踪与 AI 时代 SaaS 可靠性实践。", "Metrics, logs, traces, and reliability practices for AI-era SaaS."}},
+	{"04-infra-platform", localized{"基础设施与平台", "Infrastructure & Platforms"}, localized{"XConnect 跨平台加速、XConnect Zero 零信任互联与云中立平台工程。", "XConnect acceleration, XConnect Zero overlay networking, and cloud-neutral platform engineering."}},
+	{"05-data-ai", localized{"数据与 AI", "Data & AI"}, localized{"数据底座、多模型路由与智能体工作空间工程实践。", "Data infrastructure, multi-model routing, and agent workspace engineering."}},
+	{"06-workshops", localized{"工作坊", "Workshops"}, localized{"面向自主部署与云原生工程的实战工作坊。", "Hands-on workshops for self-hosted cloud-neutral engineering."}},
 }
 
 type article struct {
@@ -82,13 +82,19 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 		if !entry.Type().IsRegular() || !strings.EqualFold(path.Ext(file), ".md") {
 			return nil
 		}
+		if isExcludedBlogFile(file) {
+			return nil
+		}
 		raw, err := fs.ReadFile(files, file)
 		if err != nil {
 			return err
 		}
-		post, err := readArticle(file, raw)
+		post, skip, err := readArticle(file, raw)
 		if err != nil {
 			return err
+		}
+		if skip {
+			return nil
 		}
 		if translations[post.stem] == nil {
 			translations[post.stem] = map[string]*article{}
@@ -203,7 +209,48 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 var filenameDate = regexp.MustCompile(`^(20[0-9]{2})(?:-([0-9]{2})-([0-9]{2}))?[-_.]`)
 var wordSpace = regexp.MustCompile(`[-_]+`)
 
-func readArticle(file string, raw []byte) (*article, error) {
+func isExcludedBlogFile(file string) bool {
+	lower := strings.ToLower(file)
+	base := strings.ToLower(path.Base(file))
+	stem := strings.TrimSuffix(base, ".md")
+	stem = strings.TrimSuffix(stem, ".zh")
+	stem = strings.TrimSuffix(stem, ".en")
+	switch stem {
+	case "article_draft", "wechat-draft", "xhs-draft", "sources":
+		return true
+	}
+	if strings.Contains(stem, ".template") || strings.Contains(lower, "/sources/") {
+		return true
+	}
+	if strings.HasSuffix(lower, "/assets/readme.md") {
+		return true
+	}
+	if base == "readme.md" && (strings.Contains(lower, "/records/") || strings.Contains(lower, "/examples/")) {
+		return true
+	}
+	return false
+}
+
+func isBlogDraftOrReserved(source map[string]any, title string) bool {
+	if raw, ok := source["draft"]; ok && raw != nil {
+		switch v := raw.(type) {
+		case bool:
+			if v {
+				return true
+			}
+		case string:
+			if strings.EqualFold(strings.TrimSpace(v), "true") {
+				return true
+			}
+		}
+	}
+	if strings.Contains(title, "预留案例") || strings.HasSuffix(strings.TrimSpace(title), "Reserved") {
+		return true
+	}
+	return false
+}
+
+func readArticle(file string, raw []byte) (*article, bool, error) {
 	stem := strings.TrimSuffix(strings.TrimPrefix(file, "content/"), path.Ext(file))
 	var lang string
 	for _, code := range []string{"zh", "en"} {
@@ -215,10 +262,10 @@ func readArticle(file string, raw []byte) (*article, error) {
 	}
 	source, body, err := splitFrontMatter(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return nil, false, fmt.Errorf("%s: %w", file, err)
 	}
 	if err := validateSourceHTML(body); err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return nil, false, fmt.Errorf("%s: %w", file, err)
 	}
 	title, description := markdownMetadata(body)
 	if authored, ok := source["title"].(string); ok && strings.TrimSpace(authored) != "" {
@@ -226,6 +273,9 @@ func readArticle(file string, raw []byte) (*article, error) {
 	}
 	if title == "" {
 		title = wordSpace.ReplaceAllString(path.Base(stem), " ")
+	}
+	if isBlogDraftOrReserved(source, title) {
+		return nil, true, nil
 	}
 	if authored, ok := source["description"].(string); ok && strings.TrimSpace(authored) != "" {
 		_, description = markdownMetadata([]byte(authored))
@@ -281,7 +331,7 @@ func readArticle(file string, raw []byte) (*article, error) {
 			body = bytes.TrimLeft(rest, "\r\n")
 		}
 	}
-	return &article{file: file, stem: stem, lang: lang, body: body, meta: meta}, nil
+	return &article{file: file, stem: stem, lang: lang, body: body, meta: meta}, false, nil
 }
 
 var legacyScalar = regexp.MustCompile(`(?m)^(?:title|description|author): [^\n]+$`)
@@ -334,7 +384,7 @@ func markdownMetadata(body []byte) (title, description string) {
 		case *ast.Paragraph:
 			if description == "" {
 				paragraph := plainMarkdown(element, body)
-				if paragraph != "" && element.FirstChild() != nil && element.FirstChild().Kind() != ast.KindImage {
+				if paragraph != "" && element.FirstChild() != nil && element.FirstChild().Kind() != ast.KindImage && !isBoilerplateSummary(paragraph) {
 					description = paragraph
 				}
 			}
@@ -345,6 +395,16 @@ func markdownMetadata(body []byte) (title, description string) {
 		description = string([]rune(description)[:219]) + "…"
 	}
 	return
+}
+
+func isBoilerplateSummary(p string) bool {
+	trimmed := strings.TrimSpace(p)
+	for _, prefix := range []string{"记录日期：", "统一入口：", "统一流程：", "本任务是复盘", "本任务为复盘", "最后更新：", "更新日期：", "核验日期："} {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Extract link labels and formatted text without leaking Markdown destinations into summaries.
