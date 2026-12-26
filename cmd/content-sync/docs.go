@@ -55,6 +55,7 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 	}
 
 	navWeights := buildNavWeights(snapshot.DocsNavigationByLang)
+	colWeights := buildCollectionNavWeights(snapshot.DocsNavigationByLang)
 
 	// Root docs landing pages (_index.zh.md and _index.en.md).
 	for _, lang := range []string{"zh", "en"} {
@@ -106,11 +107,15 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			}
 		}
 
+		colWeight := 1000 + (colIdx+1)*10
+		if w, ok := colWeights[col.Slug]; ok {
+			colWeight = w
+		}
 		colMeta := map[string]any{
 			"type":        "docs",
 			"title":       col.Title,
 			"description": col.Description,
-			"weight":      (colIdx + 1) * 10,
+			"weight":      colWeight,
 			"url":         "/" + col.Slug + "/",
 		}
 		colBody := []byte(col.Description + "\n")
@@ -142,39 +147,40 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			if !ok {
 				continue
 			}
+			preferred := page.Version
 
-			route := "/docs/" + col.Slug + "/" + ver.Slug
+			route := "/docs/" + col.Slug + "/" + preferred.Slug
 			if _, dup := exportedRoutes[route]; dup {
 				continue
 			}
 			exportedRoutes[route] = struct{}{}
-			report.Pages[route] = ver.Title
+			report.Pages[route] = preferred.Title
 			report.PageCount++
 
 			weight := (verIdx + 1) * 10
 			if w, ok := navWeights[route]; ok {
 				weight = w
-			} else if ver.Slug == defaultSlug {
+			} else if preferred.Slug == defaultSlug {
 				weight = 1
 			}
 
-			dateVal := ver.UpdatedAt
+			dateVal := preferred.UpdatedAt
 			if _, err := time.Parse(time.RFC3339, dateVal); err != nil {
 				dateVal = time.Now().UTC().Format(time.RFC3339)
 			}
 
-			docURL := "/" + col.Slug + "/" + ver.Slug + "/"
+			docURL := "/" + col.Slug + "/" + preferred.Slug + "/"
 			meta := map[string]any{
 				"type":        "docs",
-				"title":       ver.Title,
-				"description": ver.Description,
+				"title":       preferred.Title,
+				"description": preferred.Description,
 				"weight":      weight,
 				"date":        dateVal,
-				"tags":        ver.Tags,
+				"tags":        preferred.Tags,
 				"url":         docURL,
 			}
-			if ver.Category != "" {
-				meta["categories"] = []string{ver.Category}
+			if preferred.Category != "" {
+				meta["categories"] = []string{preferred.Category}
 			}
 
 			body := prepareDocBody(docsRoot, repo, out, page.Version, &report, assetMap)
@@ -307,6 +313,35 @@ func buildNavWeights(navByLang map[string]content.DocsNavigation) map[string]int
 				}
 				if _, exists := weights[clean]; !exists {
 					weights[clean] = order
+					order += 10
+				}
+			}
+		}
+	}
+	return weights
+}
+
+func buildCollectionNavWeights(navByLang map[string]content.DocsNavigation) map[string]int {
+	weights := map[string]int{}
+	order := 10
+	for _, lang := range []string{"zh", "default", "en"} {
+		nav, ok := navByLang[lang]
+		if !ok {
+			continue
+		}
+		for _, section := range nav.Sections {
+			for _, item := range section.Items {
+				if item.Href == "" {
+					continue
+				}
+				clean := strings.Trim(item.Href, "/")
+				clean = strings.TrimPrefix(clean, "docs/")
+				colSlug, _, _ := strings.Cut(clean, "/")
+				if colSlug == "" {
+					continue
+				}
+				if _, exists := weights[colSlug]; !exists {
+					weights[colSlug] = order
 					order += 10
 				}
 			}

@@ -128,3 +128,54 @@ func writeTestFile(t *testing.T, root, rel, content string) {
 		t.Fatalf("write %s: %v", p, err)
 	}
 }
+
+func TestPolishFilteringAndEbookFences(t *testing.T) {
+	// 1. Ebook splitByHeadingLevel ignores # inside ``` and :::code blocks
+	md := "# 序 工具拼在一起 ≠ 平台\n\n## 1 第一章\n\n:::code\n# mermaid\nflowchart LR\n# shell comment\n:::\n\n```bash\n# bash comment\necho ok\n```\n\n## 2 第二章\n\n正文内容。\n"
+	chs := splitManuscriptChapters([]byte(md), "", "平台工程")
+	if len(chs) < 2 {
+		t.Fatalf("expected >=2 chapters, got %d: %+v", len(chs), chs)
+	}
+	for _, ch := range chs {
+		if ch.Title == "mermaid" || strings.Contains(ch.Title, "comment") {
+			t.Errorf("unexpected fake chapter title from code block: %q", ch.Title)
+		}
+	}
+
+	// 2. Ebook Chinese fallback titles for intro and reading-notes
+	tmp := t.TempDir()
+	writeTestFile(t, tmp, "book/intro.md", "本季主题与写作主线说明。\n")
+	writeTestFile(t, tmp, "book/reading-notes.md", "推荐阅读顺序说明。\n")
+	if ch, ok := readChapterFile(filepath.Join(tmp, "book/intro.md"), "intro", 10); !ok || ch.Title != "引言" {
+		t.Errorf("expected 引言, got ok=%v title=%q", ok, ch.Title)
+	}
+	if ch, ok := readChapterFile(filepath.Join(tmp, "book/reading-notes.md"), "reading-notes", 20); !ok || ch.Title != "阅读指南" {
+		t.Errorf("expected 阅读指南, got ok=%v title=%q", ok, ch.Title)
+	}
+
+	// 3. Blog exclusion & boilerplate summary skipping
+	for _, f := range []string{
+		"content/03-observability/guance-data-ai/articles/01/article_draft.md",
+		"content/03-observability/guance-data-ai/articles/01/wechat-draft.md",
+		"content/03-observability/guance-data-ai/articles/01/xhs-draft.md",
+		"content/03-observability/guance-data-ai/series-v4/01/sources.md",
+		"content/03-observability/guance-data-ai/assets/README.md",
+		"content/02-iac-devops/baseline/records/prod-v5-v6/README.md",
+		"content/02-iac-devops/baseline/records/prod-v5-v6/checklist.template.zh.md",
+	} {
+		if !isExcludedBlogFile(f) {
+			t.Errorf("expected %s to be excluded", f)
+		}
+	}
+	art, skip, err := readArticle("content/02-iac-devops/demo.zh.md", []byte("# 测试复盘\n\n记录日期：2026-11-03，Asia/Shanghai。\n\n这是实际的工程复盘正文摘要。\n"))
+	if err != nil || skip {
+		t.Fatalf("unexpected readArticle result: skip=%v err=%v", skip, err)
+	}
+	if art.meta["description"] != "这是实际的工程复盘正文摘要。" {
+		t.Errorf("expected boilerplate skipped, got %q", art.meta["description"])
+	}
+	_, skipReserved, err := readArticle("content/00-global/use-cases/case_07/reserved.md", []byte("# XWorkmate 使用案例-07：预留案例\n\n待补充。\n"))
+	if err != nil || !skipReserved {
+		t.Errorf("expected reserved case skipped, got skip=%v err=%v", skipReserved, err)
+	}
+}
