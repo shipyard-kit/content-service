@@ -53,6 +53,9 @@ markup:
     noClasses: false
 
 params:
+  # Default social card image for pages without their own images.
+  images:
+    - https://xworktech.com/marketing/xworkmate-suite-hero.png
   links:
     missing: ignore
   offline_search: true
@@ -86,3 +89,13 @@ module:
     min: "0.170.0"
   imports:
     - path: github.com/pgsty/oink
+
+# Taxonomy and term listing pages are thin; keep them reachable but noindex
+# (OINK also drops noindex pages from the sitemap).
+cascade:
+  - noindex: true
+    target:
+      kind: taxonomy
+  - noindex: true
+    target:
+      kind: term

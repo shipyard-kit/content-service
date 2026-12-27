@@ -365,6 +365,30 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     return response;
   };
 
+  // Canonical trailing-slash redirects for the three content homes, and legacy
+  // /<site>/zh(/) language roots (Chinese is the default language served at the
+  // site root). Only these exact paths redirect; /<site>/zh/sitemap.xml and all
+  // other assets keep being served.
+  const canonicalHomeRedirects: Record<string, string> = {
+    "/docs": "/docs/",
+    "/blogs": "/blogs/",
+    "/ebooks": "/ebooks/",
+    "/docs/zh": "/docs/",
+    "/docs/zh/": "/docs/",
+    "/blogs/zh": "/blogs/",
+    "/blogs/zh/": "/blogs/",
+    "/ebooks/zh": "/ebooks/",
+    "/ebooks/zh/": "/ebooks/",
+  };
+  app.on(["GET", "HEAD"], ["/docs", "/blogs", "/ebooks", "/docs/zh", "/docs/zh/", "/blogs/zh", "/blogs/zh/", "/ebooks/zh", "/ebooks/zh/"], (c, next) => {
+    const reqUrl = new URL(c.req.url);
+    const target = canonicalHomeRedirects[reqUrl.pathname];
+    if (!target) {
+      return next();
+    }
+    return redirect(`${target}${reqUrl.search}`, 301);
+  });
+
   app.on(["GET", "HEAD"], "/docs", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/docs/*", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/blogs", (c) => serveStaticFromPages(c));

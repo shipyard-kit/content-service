@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io/fs"
 	"net/url"
 	"os"
@@ -114,6 +115,9 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		filepath.Join(knowledgeRepo, "ebooks", "README.md"),
 	)
 	intro = stripDuplicateH1(intro, "XWorkTech E-books Catalog")
+	// The shelf template renders the page <h1>; demote the intro's own H1 so each
+	// home keeps exactly one <h1> while the heading keeps its h1 appearance.
+	intro = demoteMarkdownH1(intro)
 
 	for _, lang := range []string{"zh", "en"} {
 		title := "开源电子书与工程手册"
@@ -122,6 +126,9 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		if lang == "en" {
 			title = "Open-Source E-books"
 			desc = "Open-source e-books and engineering handbooks published via GitOps with online reading and SHA-256 verified Release downloads."
+			// The Chinese catalog intro would otherwise put Chinese copy (and its
+			// heading) on the English home.
+			body = []byte(ebooksEnglishIntro)
 		}
 		meta := map[string]any{
 			"type":        "book",
@@ -165,6 +172,10 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		rootBody = appendBookDownloadBox(rootBody, book)
 		rootBody = rewriteBookAssets(rootBody, book.Slug, bookDir, out, &report)
 		rootBody = stripDuplicateH1(rootBody, book.Title)
+		// Book README bodies may carry their own H1 (leading but different from the
+		// catalog title, or nested under "原构建说明"); the book template already
+		// renders the page <h1>, so demote the rest.
+		rootBody = demoteMarkdownH1(rootBody)
 		rootBody = escapeUnsafeRawHTMLOutsideCode(rootBody)
 
 		bookMeta := map[string]any{
@@ -187,6 +198,12 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 			bookMeta["params"].(map[string]any)["cover"] = map[string]any{
 				"light": book.Cover.Light,
 				"dark":  book.Cover.Dark,
+			}
+			// Social cards for a book home use the book's own light cover. Use an
+			// absolute URL: a root-relative "/ebooks/..." value would be resolved
+			// against the site baseURL (already /ebooks/) as "/ebooks/ebooks/...".
+			if cover := ebookCoverPublicURL(book.Cover.Light, baseURL); cover != "" {
+				bookMeta["images"] = []string{cover}
 			}
 		}
 		if err := writeMarkdown(out, path.Join("content", book.Slug, "_index.zh.md"), bookMeta, rootBody); err != nil {
@@ -707,6 +724,75 @@ func escapeUnsafeRawHTMLOutsideCode(body []byte) []byte {
 		lines[i] = unsafeScriptRe.ReplaceAllFunc(line, func(m []byte) []byte {
 			return []byte(strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(string(m)))
 		})
+	}
+	return bytes.Join(lines, []byte("\n"))
+}
+
+// ebooksEnglishIntro is the English counterpart of knowledge/ebooks/README.md,
+// used as the /ebooks/en/ intro. Its heading is an <h2 class="h1"> so the page
+// keeps a single <h1> (the shelf masthead) with the same visual weight.
+const ebooksEnglishIntro = "<h2 class=\"h1\">XWorkTech Open-Source E-books</h2>\n" + `
+This section collects 15 open-source e-books, architecture whitepapers, and engineering handbooks that **XWorkTech (XWork Technologies LLC)** maintains around its **three core products and one open-source solution suite**. Every title supports online chapter reading and offline PDF downloads verified with SHA-256.
+
+- **AI workspace and agent practice (XWorkmate)**: the Agent Skills engineering specification, illustrated AI Agent principles, the 9-grid multi-agent pipeline, and the AI-Native solo builder methodology.
+- **Platform engineering and cloud-neutral infrastructure (Open Platform · XConnect · XConnect Zero)**: illustrated IT history, illustrated platform engineering, data infrastructure, cloud-neutral SaaS architecture, DevOps IaC/GitOps solutions, and hands-on AI observability SaaS.
+- **Indie development and going global**: the compliance workflow for one-person companies, AI tool registration and subscription guides, cross-border payment routes, and practical AI workflow tips.
+
+## License
+
+- E-book text is licensed under **CC BY-SA 4.0** (attribution: Haitao Pan / XWork Technologies LLC), and build scripts are licensed under **MIT**; original content additionally carries the **NO CLAUDE License ("MITNC-1.0")**.
+`
+
+// ebookCoverPublicURL turns a catalog cover path such as "covers/<slug>-light.webp"
+// into the absolute public URL https://xworktech.com/ebooks/covers/<slug>-light.webp.
+func ebookCoverPublicURL(cover, baseURL string) string {
+	cover = strings.TrimSpace(cover)
+	if cover == "" {
+		return ""
+	}
+	if strings.HasPrefix(cover, "https://") || strings.HasPrefix(cover, "http://") {
+		return cover
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = "https://xworktech.com"
+	}
+	cover = strings.TrimPrefix(cover, "/")
+	cover = strings.TrimPrefix(cover, "ebooks/")
+	return base + "/ebooks/" + cover
+}
+
+var atxH1Pattern = regexp.MustCompile("^ {0,3}#[ \\t]+(.*?)(?:[ \\t]+#+)?[ \\t]*$")
+
+// demoteMarkdownH1 rewrites every ATX level-1 heading outside fenced code blocks
+// as <h2 class="h1">…</h2>. The element is no longer an <h1>, but Bootstrap's
+// .h1 class keeps the original heading appearance.
+func demoteMarkdownH1(body []byte) []byte {
+	lines := bytes.Split(body, []byte("\n"))
+	inFence := false
+	var fence byte
+	for i, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') && bytes.Count(trimmed[:3], trimmed[:1]) == 3 {
+			if !inFence {
+				inFence, fence = true, trimmed[0]
+			} else if trimmed[0] == fence {
+				inFence = false
+			}
+			continue
+		}
+		if inFence {
+			continue
+		}
+		m := atxH1Pattern.FindSubmatch(line)
+		if m == nil {
+			continue
+		}
+		text := strings.TrimSpace(string(m[1]))
+		if text == "" {
+			continue
+		}
+		lines[i] = []byte("<h2 class=\"h1\">" + html.EscapeString(text) + "</h2>")
 	}
 	return bytes.Join(lines, []byte("\n"))
 }

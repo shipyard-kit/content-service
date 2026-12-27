@@ -225,6 +225,12 @@ func isExcludedBlogFile(file string) bool {
 	if strings.HasSuffix(lower, "/assets/readme.md") {
 		return true
 	}
+	// The APISIX radar stub ("captures cloud-neutral radar coverage") is longer
+	// than the short-stub threshold, so exclude it by path. Other series README
+	// pages, including serverless-edge-cloud/README, stay published.
+	if lower == "content/04-infra-platform/apisix/readme.md" {
+		return true
+	}
 	if base == "readme.md" && (strings.Contains(lower, "/records/") || strings.Contains(lower, "/examples/")) {
 		return true
 	}
