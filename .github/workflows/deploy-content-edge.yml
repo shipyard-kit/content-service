@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - "cmd/content-sync/**"
+      - "cmd/content-mcp/**"
       - "sites/**"
       - "deploy/nginx/**"
       - "Dockerfile.static"
       - ".github/scripts/install-content-hugo.sh"
       - ".github/scripts/smoke-content-edge.sh"
       - "internal/content/**"
+      - "internal/mcp/**"
       - "internal/render/**"
       - "workers/content-edge/**"
       - "go.mod"

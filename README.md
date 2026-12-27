@@ -22,6 +22,12 @@ Legacy redirects:
 3. `deploy-content-edge.yml` builds and validates the static bundle (`docs`, `blogs`, `ebooks`), deploys `content-service-edge` Worker, publishes `xworktech-content-pages`, and runs `.github/scripts/smoke-content-edge.sh`.
 4. Fluxgate routes `/docs*`, `/blogs*`, `/blog*`, and `/ebooks*` on `xworktech.com` (primary entry) and `console.svc.plus` to `content-service-edge` Worker (weight 100) with direct `xworktech-content-pages.pages.dev` fallback (weight 0).
 
+## MCP Server (Edge Read-Only + Local Authenticated Editing + Hybrid Dispatch)
+
+- **Edge Read-Only MCP (Cloudflare Worker)**: `POST /mcp` & `GET /.well-known/mcp/server-card.json` — public, CORS-friendly, zero-auth read-only access to published docs, blogs, ebooks, navigation, and redirects. Optionally set `MCP_ORIGIN_URL` to enable hybrid dispatch for authenticated write/planning calls.
+- **Local Authenticated MCP Server (Go `cmd/content-mcp`)**: supports both `stdio` and Streamable HTTP (`127.0.0.1:8788`) with Bearer token auth for content planning, creating/updating articles, batch title/metadata updates, moving articles with automatic 301 redirects, and editing `navigation.{zh,en}.yaml` / `IGNORE.md`.
+- Full documentation & Agent setup examples: [`docs/MCP_SERVER.md`](docs/MCP_SERVER.md)
+
 ## Local Commands
 
 ```bash
