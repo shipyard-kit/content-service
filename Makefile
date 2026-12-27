@@ -22,3 +22,8 @@ build-mcp:
 
 run-mcp-http:
 	go run ./cmd/content-mcp --transport http --listen "$${MCP_LISTEN_ADDR:-127.0.0.1:8788}" --knowledge-dir "$(KNOWLEDGE_REPO)" --content-service-dir "."
+
+.PHONY: sync-ebooks-pdf-r2
+# make sync-ebooks-pdf-r2 R2_BUCKET=<bucket> [PDF_DIR=<dir with <slug>.pdf>]
+sync-ebooks-pdf-r2:
+	EBOOKS_RELEASE_DIR="$${EBOOKS_RELEASE_DIR:-}" scripts/sync-ebooks-pdf-to-r2.sh "$(R2_BUCKET)" $(PDF_DIR)

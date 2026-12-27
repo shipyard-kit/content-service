@@ -129,6 +129,10 @@ if [[ "$selection" == all ]]; then
 fi
 build_hugo "$staging/site-blogs" "$staging/pages/blogs" "HUGO_PARAMS_BLOGINDEXTEMPLATE=$selection"
 
+# Publish e-book PDFs (/ebooks/pdf/<slug>.pdf + manifest.json), the immersive PDF reader
+# (/ebooks/reader/, /ebooks/en/reader/) and vendored pdf.js (/ebooks/assets/pdfjs/).
+python3 "$sites_dir/ebooks_pdf.py" "$knowledge" "$staging/pages"
+
 # Generate root CF Pages _headers, _redirects, redirects.nginx.conf, and manifest.json
 python3 "$sites_dir/verify.py" "$staging/pages" "$staging/generated/report.json" "$selection" --write-meta
 

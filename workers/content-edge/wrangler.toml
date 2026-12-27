@@ -10,3 +10,12 @@ CANONICAL_ORIGIN = "https://xworktech.com"
 # Leave unset for public edge-readonly mode.
 # MCP_ORIGIN_URL = "https://mcp-origin.example.com/mcp"
 # MCP_ORIGIN_TIMEOUT_MS = "8000"
+
+# Optional: serve /ebooks/pdf/<slug>.pdf from Cloudflare R2 first (Range requests -> 206).
+# Objects are read from "ebooks/pdf/<slug>.pdf", then "<slug>.pdf".
+# Upload with scripts/sync-ebooks-pdf-to-r2.sh <bucket>. Without R2 the Worker falls back to
+# Pages static PDFs (< 20 MiB) and then to streaming the GitHub Release ZIP (it-history).
+# [[r2_buckets]]
+# binding = "EBOOKS_PDF_BUCKET"
+# bucket_name = "xworktech-ebooks-pdf"
+# EBOOKS_PDF_R2_BASE_URL = "https://ebooks-pdf.example.com"
