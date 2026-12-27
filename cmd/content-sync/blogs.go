@@ -175,7 +175,7 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 		var images []string
 		for _, image := range metadataImages(post.meta) {
 			if resolved := resolve(image); resolved != "" {
-				images = append(images, resolved)
+				images = append(images, blogImagePublicURL(resolved, ""))
 			}
 		}
 		if len(images) > 0 {
@@ -645,4 +645,25 @@ func isHeadingOnlyStub(body string) bool {
 		return false
 	}
 	return headings > 0
+}
+
+// blogImagePublicURL turns a site-root blog image path such as
+// "/blogs/media/content/<column>/assets/cover.webp" into the absolute public URL
+// https://xworktech.com/blogs/media/content/<column>/assets/cover.webp.
+//
+// The blogs Hugo site uses baseURL https://xworktech.com/blogs/, so a root-relative
+// "/blogs/..." entry in front matter "images:" is absolutized against that base
+// path and ends up as https://xworktech.com/blogs/blogs/media/... in og:image and
+// twitter:image. Absolute URLs are emitted unchanged. Other values (external URLs,
+// paths that do not start with /blogs/) are returned as-is.
+func blogImagePublicURL(image, baseURL string) string {
+	image = strings.TrimSpace(image)
+	if image == "" || !strings.HasPrefix(image, "/blogs/") {
+		return image
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = "https://xworktech.com"
+	}
+	return base + image
 }
