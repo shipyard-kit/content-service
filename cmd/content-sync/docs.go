@@ -212,6 +212,10 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 		}
 	}
 
+	if err := reorganizeDocsSidebar(out); err != nil {
+		return report, fmt.Errorf("reorganize docs sidebar: %w", err)
+	}
+
 	_ = baseURL
 	return report, nil
 }

@@ -23,7 +23,7 @@ func TestSyncKnowledgeDocsAndLocalizedSiblingLinks(t *testing.T) {
 		t.Fatalf("unexpected docs report: %+v", report)
 	}
 
-	colIndex, err := os.ReadFile(filepath.Join(out, "content/01-guide/_index.zh.md"))
+	colIndex, err := os.ReadFile(filepath.Join(out, "content/solution/reference-services/01-guide/_index.zh.md"))
 	if err != nil {
 		t.Fatalf("missing collection index: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestSyncKnowledgeDocsAndLocalizedSiblingLinks(t *testing.T) {
 		t.Fatalf("expected type: docs in frontmatter")
 	}
 
-	installDoc, err := os.ReadFile(filepath.Join(out, "content/01-guide/doc-install.zh.md"))
+	installDoc, err := os.ReadFile(filepath.Join(out, "content/solution/reference-services/01-guide/doc-install.zh.md"))
 	if err != nil {
 		t.Fatalf("missing install doc: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestSyncKnowledgeDocsOverridesCollectionCardSummaries(t *testing.T) {
 		t.Fatalf("syncKnowledgeDocs failed: %v", err)
 	}
 	for _, slug := range []string{"website", "core-concepts"} {
-		data, err := os.ReadFile(filepath.Join(out, "content", slug, "_index.zh.md"))
+		data, err := os.ReadFile(filepath.Join(out, "content", "solution", "reference-services", slug, "_index.zh.md"))
 		if err != nil {
 			t.Fatalf("missing %s index: %v", slug, err)
 		}
