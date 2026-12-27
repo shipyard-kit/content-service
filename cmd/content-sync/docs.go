@@ -127,6 +127,14 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			colBody = prepareDocBody(docsRoot, repo, out, defaultPage.Version, &report, assetMap)
 			report.Collection["/docs/"+col.Slug] = defaultPage.Version.Title
 		}
+		// Collection cards on /docs/ use curated Chinese product summaries so upstream
+		// service READMEs (re-copied daily by sync-service-docs.sh) cannot leak template text.
+		if summary, ok := docsCollectionSummaries[col.Slug]; ok {
+			colMeta["description"] = summary
+		}
+		if desc, _ := colMeta["description"].(string); isNoisyDocSummary(desc) {
+			colMeta["description"] = ""
+		}
 		if err := writeMarkdown(out, path.Join("content", col.Slug, "_index.zh.md"), colMeta, colBody); err != nil {
 			return report, err
 		}
@@ -408,4 +416,41 @@ func copyStaticTree(src, dst string, maxBytes int64) (int, error) {
 		return nil
 	})
 	return count, err
+}
+
+// docsCollectionSummaries holds reader-facing Chinese summaries for the /docs/ collection cards.
+// They are defined here (not in knowledge/docs/01-console..04-postgresql) because those four
+// directories are cleared and re-copied from the upstream service repositories every day.
+var docsCollectionSummaries = map[string]string{
+	"get-started":              "从这里开始了解 XWorkTech 三个核心产品（XWorkmate、XConnect、XConnect Zero）与 Open Platform 开源解决方案的文档入口与阅读路径。",
+	"core-concepts":            "XWorkTech 文档的基础认知：围绕 XWorkmate、XConnect、XConnect Zero 与 Open Platform 的信息架构、双语组织与发布流程。",
+	"integrations":             "XWorkmate、XConnect、XConnect Zero 与 Open Platform 相关服务的集成总览、服务文档接入与同步链路说明。",
+	"01-console":               "Console 控制台：XWorkTech 产品的统一 Web 控制台，涵盖用户中心、订阅与订单、下载入口、管理后台及部署运维。",
+	"02-accounts":              "Accounts 身份与计费服务：统一账号、登录认证、订阅套餐与配额、Stripe 计费结算及事务邮件的接口与运维文档。",
+	"03-rag-server":            "RAG Server 知识检索服务：知识库接入、文档索引、检索增强生成（RAG）接口、鉴权配置与部署运维指南。",
+	"04-postgresql":            "PostgreSQL 托管数据服务：数据库架构、部署与迁移、备份恢复、性能基准、安全策略与运维手册。",
+	"design":                   "AI Workspace 顶层架构与远景设计系列，以及 Console 内容服务、平台操作中心等架构设计文档。",
+	"ai-collaboration-guide":   "《与 AI 协作参考指南》专栏：从 Chat 到 Specialist 的六大角色体系，以及商业闭源与开放权重模型的混合智能路由实践。",
+	"performance-optimization": "性能与验收：边缘反向代理、内存与日志优化、免费代理上传验收及全链路 k6 压测的分析报告与实测记录。",
+	"reference":                "参考资料：云中立 SaaS、平台工程与多云架构白皮书，以及 Proxy Server 部署形态、内容规范与覆盖矩阵。",
+	"website":                  "公司与合规：XWork Technologies LLC 公司主页、XWorkmate、XConnect、XConnect Zero 产品矩阵与第三方合规审核规范。",
+}
+
+// isNoisyDocSummary reports summaries that are upstream templates, raw Markdown tables,
+// or legacy docs.svc.plus entry descriptions and must not appear on public cards.
+func isNoisyDocSummary(desc string) bool {
+	d := strings.TrimSpace(desc)
+	if d == "" {
+		return false
+	}
+	if strings.Contains(d, "bilingual canonical layer") || strings.Contains(d, "双语规范层") {
+		return true
+	}
+	if strings.Contains(d, "docs.svc.plus") {
+		return true
+	}
+	if strings.HasPrefix(d, "|") || strings.Count(d, "|") >= 3 {
+		return true
+	}
+	return false
 }

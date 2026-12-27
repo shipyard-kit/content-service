@@ -98,8 +98,8 @@ func ExtractTitle(source string) string {
 
 func ExtractExcerpt(source string) string {
 	imageRe := regexp.MustCompile(`!\[.*?\]\(.*?\)`)
-	for _, block := range strings.Split(source, "\n\n") {
-		trimmed := strings.TrimSpace(block)
+	for _, block := range strings.Split(stripFencedCodeBlocks(source), "\n\n") {
+		trimmed := stripNonProseLines(block)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
@@ -120,6 +120,57 @@ func ExtractExcerpt(source string) string {
 		}
 	}
 	return ""
+}
+
+// stripFencedCodeBlocks removes ``` / ~~~ fenced code so code comments never become summaries.
+func stripFencedCodeBlocks(source string) string {
+	var out []string
+	fence := ""
+	for _, line := range strings.Split(source, "\n") {
+		t := strings.TrimSpace(line)
+		if fence == "" {
+			if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+				fence = t[:3]
+				continue
+			}
+			out = append(out, line)
+			continue
+		}
+		if strings.HasPrefix(t, fence) {
+			fence = ""
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var tableDelimiterRe = regexp.MustCompile(`^\|?[\s:|-]*-[\s:|-]*\|?$`)
+var htmlOnlyLineRe = regexp.MustCompile(`^(</?[a-zA-Z][^>]*>\s*)+$`)
+
+// stripNonProseLines drops Markdown table rows, table delimiter rows, horizontal rules,
+// HTML-only lines and container markers from a block, keeping only prose lines so a
+// summary never exposes raw table syntax such as "| 阶段 | 域名 |".
+func stripNonProseLines(block string) string {
+	var kept []string
+	for _, line := range strings.Split(block, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		if strings.HasPrefix(t, "|") || (strings.Count(t, "|") >= 2 && strings.HasSuffix(t, "|")) {
+			continue
+		}
+		if tableDelimiterRe.MatchString(t) && strings.Contains(t, "-") {
+			continue
+		}
+		if t == "---" || t == "***" || t == "___" || strings.HasPrefix(t, ":::") {
+			continue
+		}
+		if htmlOnlyLineRe.MatchString(t) {
+			continue
+		}
+		kept = append(kept, t)
+	}
+	return strings.TrimSpace(strings.Join(kept, " "))
 }
 
 func ToPlaintext(source string) string {
