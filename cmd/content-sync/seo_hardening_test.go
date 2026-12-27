@@ -175,7 +175,7 @@ func TestInternalDocMetaPagesMarkedNoindex(t *testing.T) {
 	if _, err := syncKnowledgeDocs(repo, out, "https://xworktech.com"); err != nil {
 		t.Fatalf("syncKnowledgeDocs failed: %v", err)
 	}
-	entries, err := os.ReadDir(filepath.Join(out, "content", "01-console"))
+	entries, err := os.ReadDir(filepath.Join(out, "content", "solution", "reference-services", "01-console"))
 	if err != nil {
 		t.Fatalf("read generated console dir: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestInternalDocMetaPagesMarkedNoindex(t *testing.T) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
-		page := readGenerated(t, out, "content/01-console/"+e.Name())
+		page := readGenerated(t, out, "content/solution/reference-services/01-console/"+e.Name())
 		lower := strings.ToLower(e.Name())
 		internal := false
 		for _, name := range []string{"agents", "doc_coverage", "completion_report", "seo-audit-report", "seo-work-summary"} {
