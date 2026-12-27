@@ -27,13 +27,21 @@ type ebookRelease struct {
 	Version string `json:"version"`
 }
 
+// ebookCover holds catalog-relative cover paths, e.g. "covers/<slug>-light.webp".
+// They are published under /ebooks/covers/.
+type ebookCover struct {
+	Light string `json:"light,omitempty"`
+	Dark  string `json:"dark,omitempty"`
+}
+
 type ebookItem struct {
-	Slug     string `json:"slug"`
-	Title    string `json:"title"`
-	Version  string `json:"version"`
-	Readme   string `json:"readme"`
-	Download string `json:"download"`
-	SHA256   string `json:"sha256"`
+	Slug     string      `json:"slug"`
+	Title    string      `json:"title"`
+	Version  string      `json:"version"`
+	Readme   string      `json:"readme"`
+	Download string      `json:"download"`
+	SHA256   string      `json:"sha256"`
+	Cover    *ebookCover `json:"cover,omitempty"`
 }
 
 type ebookCatalog struct {
@@ -93,6 +101,11 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 	}
 
 	if err := writeFile(out, "data/ebooks/catalog.json", rawCatalog); err != nil {
+		return report, err
+	}
+
+	// Publish knowledge/ebooks/covers/*.webp as /ebooks/covers/*.webp.
+	if err := copyEbookCovers(filepath.Join(knowledgeRepo, "ebooks", "covers"), out, &report); err != nil {
 		return report, err
 	}
 
@@ -170,6 +183,12 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 				"commit":   catalog.Source.Commit,
 			},
 		}
+		if book.Cover != nil {
+			bookMeta["params"].(map[string]any)["cover"] = map[string]any{
+				"light": book.Cover.Light,
+				"dark":  book.Cover.Dark,
+			}
+		}
 		if err := writeMarkdown(out, path.Join("content", book.Slug, "_index.zh.md"), bookMeta, rootBody); err != nil {
 			return report, err
 		}
@@ -205,6 +224,41 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 
 	_ = baseURL
 	return report, nil
+}
+
+// copyEbookCovers copies top-level .webp cover images from knowledge/ebooks/covers
+// into <out>/static/covers, which Hugo publishes at /ebooks/covers/.
+// A missing covers directory is not an error (older catalogs have no covers).
+func copyEbookCovers(srcDir, out string, report *ebooksReport) error {
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read %s: %w", srcDir, err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".webp") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(srcDir, e.Name()))
+		if err != nil {
+			return fmt.Errorf("read cover %s: %w", e.Name(), err)
+		}
+		if len(data) == 0 {
+			report.SkippedAssets = append(report.SkippedAssets, "covers/"+e.Name()+" (empty)")
+			continue
+		}
+		if err := writeFile(out, path.Join("static", "covers", e.Name()), data); err != nil {
+			return fmt.Errorf("write cover %s: %w", e.Name(), err)
+		}
+		report.Assets++
+	}
+	return nil
 }
 
 func appendBookDownloadBox(body []byte, book ebookItem) []byte {

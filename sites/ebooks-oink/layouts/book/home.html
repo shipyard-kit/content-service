@@ -25,33 +25,64 @@
   <section aria-labelledby="ebooks-catalog-heading">
     <h2 id="ebooks-catalog-heading">{{ if $isEN }}Catalog{{ else }}电子书目录{{ end }}{{ with $catalog.books }} ({{ len . }}){{ end }}</h2>
     {{ if and $catalog $catalog.books }}
-      <div class="xworktech-ebooks-grid">
+      <div class="xworktech-ebooks-grid xworktech-ebooks-grid--covers">
         {{ range $catalog.books }}
           {{- $slug := .slug -}}
           {{- $bookPage := $.Site.GetPage (printf "/%s" $slug) -}}
-          <article class="xworktech-ebook-card">
-            <div>
-              {{ with .version }}<span class="xworktech-ebooks-badge">{{ . }}</span>{{ end }}
-              <h3>
+          {{- $coverLight := "" -}}
+          {{- $coverDark := "" -}}
+          {{- with .cover -}}
+            {{- with .light }}{{ $coverLight = . }}{{ end -}}
+            {{- with .dark }}{{ $coverDark = . }}{{ end -}}
+          {{- end -}}
+          {{- /* Accept site-relative ("covers/x.webp"), section-relative ("/covers/x.webp") or absolute ("/ebooks/covers/x.webp") paths. */ -}}
+          {{- $lightURL := "" -}}
+          {{- $darkURL := "" -}}
+          {{- range $i, $v := slice $coverLight $coverDark -}}
+            {{- $u := "" -}}
+            {{- if $v -}}
+              {{- if or (hasPrefix $v "http://") (hasPrefix $v "https://") (hasPrefix $v "/ebooks/") -}}
+                {{- $u = $v -}}
+              {{- else -}}
+                {{- $u = printf "/ebooks/%s" (strings.TrimPrefix "/" $v) -}}
+              {{- end -}}
+            {{- end -}}
+            {{- if eq $i 0 }}{{ $lightURL = $u }}{{ else }}{{ $darkURL = $u }}{{ end -}}
+          {{- end -}}
+          {{- if and (not $lightURL) $darkURL }}{{ $lightURL = $darkURL }}{{ end -}}
+          <article class="xworktech-ebook-card{{ if $lightURL }} xworktech-ebook-card--tiled{{ end }}">
+            {{ if $lightURL }}
+              {{- $coverHref := "" -}}
+              {{- if $bookPage }}{{ $coverHref = $bookPage.RelPermalink }}{{ end -}}
+              {{ if $coverHref }}<a class="xworktech-ebook-cover" href="{{ $coverHref }}" tabindex="-1" aria-hidden="true">{{ else }}<span class="xworktech-ebook-cover">{{ end }}
+                <img class="xworktech-ebook-cover-light" src="{{ $lightURL }}" alt="{{ .title }}{{ if $isEN }} cover{{ else }} 封面{{ end }}" width="480" height="640" loading="lazy" decoding="async">
+                {{ with $darkURL }}<img class="xworktech-ebook-cover-dark" src="{{ . }}" alt="" width="480" height="640" loading="lazy" decoding="async">{{ end }}
+              {{ if $coverHref }}</a>{{ else }}</span>{{ end }}
+            {{ end }}
+            <div class="xworktech-ebook-body">
+              <div>
+                {{ with .version }}<span class="xworktech-ebooks-badge">{{ . }}</span>{{ end }}
+                <h3>
+                  {{ if $bookPage }}
+                    <a href="{{ $bookPage.RelPermalink }}">{{ .title }}</a>
+                  {{ else }}
+                    {{ .title }}
+                  {{ end }}
+                </h3>
+                <p class="xworktech-ebook-slug">{{ .slug }}</p>
+                {{ with .sha256 }}<p class="xworktech-ebook-sha" title="{{ . }}">SHA-256: {{ substr . 0 16 }}…</p>{{ end }}
+              </div>
+              <div class="xworktech-ebook-actions">
                 {{ if $bookPage }}
-                  <a href="{{ $bookPage.RelPermalink }}">{{ .title }}</a>
-                {{ else }}
-                  {{ .title }}
+                  <a class="xworktech-ebook-btn xworktech-ebook-btn--primary" href="{{ $bookPage.RelPermalink }}">{{ if $isEN }}Read Online{{ else }}在线阅读{{ end }}</a>
                 {{ end }}
-              </h3>
-              <p class="xworktech-ebook-slug">{{ .slug }}</p>
-              {{ with .sha256 }}<p class="xworktech-ebook-sha" title="{{ . }}">SHA-256: {{ substr . 0 16 }}…</p>{{ end }}
-            </div>
-            <div class="xworktech-ebook-actions">
-              {{ if $bookPage }}
-                <a class="xworktech-ebook-btn xworktech-ebook-btn--primary" href="{{ $bookPage.RelPermalink }}">{{ if $isEN }}Read Online{{ else }}在线阅读{{ end }}</a>
-              {{ end }}
-              {{ with .download }}
-                <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">Download ZIP</a>
-              {{ end }}
-              {{ with .readme }}
-                <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">README</a>
-              {{ end }}
+                {{ with .download }}
+                  <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">Download ZIP</a>
+                {{ end }}
+                {{ with .readme }}
+                  <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">README</a>
+                {{ end }}
+              </div>
             </div>
           </article>
         {{ end }}
@@ -61,4 +92,68 @@
     {{ end }}
   </section>
 </main>
+{{/* Local styles for the tiled cover catalog on /ebooks/ only (restores the earlier horizontal book-card grid). */}}
+<style>
+.xworktech-ebooks-grid--covers {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.25rem), 1fr));
+  gap: 1.25rem;
+}
+.xworktech-ebook-card--tiled {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 1rem;
+  padding: 1rem;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.xworktech-ebook-card--tiled:hover {
+  border-color: var(--blog-link);
+}
+.xworktech-ebook-cover {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: 6rem;
+  aspect-ratio: 3 / 4;
+  align-self: flex-start;
+  overflow: hidden;
+  border-radius: .375rem;
+  background: var(--bs-tertiary-bg, #f1f5f9);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .18);
+}
+@media (min-width: 576px) {
+  .xworktech-ebook-cover { width: 7rem; }
+}
+.xworktech-ebook-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .2s ease;
+}
+.xworktech-ebook-card--tiled:hover .xworktech-ebook-cover img {
+  transform: scale(1.03);
+}
+.xworktech-ebook-cover .xworktech-ebook-cover-dark { display: none; }
+[data-bs-theme="dark"] .xworktech-ebook-cover .xworktech-ebook-cover-light { display: none; }
+[data-bs-theme="dark"] .xworktech-ebook-cover .xworktech-ebook-cover-dark { display: block; }
+.xworktech-ebook-card--tiled .xworktech-ebook-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+.xworktech-ebook-card--tiled h3 {
+  margin-top: .5rem;
+  font-size: 1.05rem;
+}
+.xworktech-ebook-card--tiled .xworktech-ebook-actions {
+  margin-block-start: .75rem;
+}
+@media (max-width: 420px) {
+  .xworktech-ebook-card--tiled { gap: .75rem; padding: .875rem; }
+  .xworktech-ebook-cover { width: 5.25rem; }
+}
+</style>
 {{ end }}
