@@ -111,9 +111,21 @@ def verify_blogs(root: Path, blog_report: dict, template: str):
 def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
     verify_section_assets(root, "docs")
     sitemap = ElementTree.parse(root / "docs/sitemap.xml")
-    locations = {unquote(el.text) for el in sitemap.findall(".//{*}loc") if el.text}
-    if len(locations) < 2:
-        raise SystemExit("docs/sitemap.xml is unexpectedly sparse")
+    locations = set()
+    for el in sitemap.findall(".//{*}loc"):
+        if not el.text:
+            continue
+        loc = unquote(el.text)
+        if loc.endswith("/sitemap.xml") and "/docs/" in loc:
+            rel = loc.split("/docs/", 1)[1]
+            child = root / "docs" / rel
+            if child.exists():
+                child_tree = ElementTree.parse(child)
+                locations.update(unquote(c.text) for c in child_tree.findall(".//{*}loc") if c.text)
+                continue
+        locations.add(loc)
+    if len(locations) < 50:
+        raise SystemExit(f"docs/sitemap.xml is unexpectedly sparse: {len(locations)}")
 
     checked = 0
     missing_docs = []

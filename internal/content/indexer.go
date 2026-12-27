@@ -186,6 +186,7 @@ func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("read docs root: %w", err)
 	}
+	ignoreRules := LoadIgnoreRules(i.RepoPath)
 	collections := make([]DocCollection, 0)
 	pages := make(map[string]DocPage)
 	for _, entry := range entries {
@@ -213,10 +214,16 @@ func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
 			if !isMarkdown(path) {
 				return nil
 			}
-			if isExcludedDocFile(relSlash) {
+			repoRel, _ := filepath.Rel(i.RepoPath, path)
+			repoRelSlash := filepath.ToSlash(repoRel)
+			if isExcludedDocFile(relSlash) || ignoreRules.IsExcluded(repoRelSlash) {
 				return nil
 			}
 			version, page, skip, buildErr := buildDocVersion(root, name, path)
+			if buildErr == nil && !skip && ignoreRules.IsNoindex(repoRelSlash) {
+				version.Noindex = true
+				page.Version.Noindex = true
+			}
 			if buildErr != nil {
 				return buildErr
 			}
@@ -516,6 +523,10 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 		Markdown:    body,
 		Plaintext:   render.ToPlaintext(body),
 		SourcePath:  filepath.ToSlash(filepath.Join("docs", collection, relative)),
+		Noindex:     pickBool(meta, "noindex"),
+		Canonical:   pickString(meta, "canonical", "", ""),
+		Entity:      pickString(meta, "entity", "", ""),
+		DocType:     pickString(meta, "doc_type", "", ""),
 		HTML:        html,
 		TOC:         mapTOC(toc),
 		Category:    pickString(meta, "category", "", ""),
@@ -769,8 +780,25 @@ func stringSlice(value any) []string {
 	}
 }
 
+func pickBool(meta map[string]any, key string) bool {
+	raw, ok := meta[key]
+	if !ok || raw == nil {
+		return false
+	}
+	switch v := raw.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	default:
+		return false
+	}
+}
+
 func docSlug(relative string) string {
 	slug := strings.TrimSuffix(filepath.ToSlash(relative), filepath.Ext(relative))
+	slug = strings.TrimSuffix(slug, ".zh")
+	slug = strings.TrimSuffix(slug, ".en")
 	slug = strings.TrimSuffix(slug, "/README")
 	slug = strings.TrimSuffix(slug, "/index")
 	if slug == "README" || slug == "index" || slug == "" {

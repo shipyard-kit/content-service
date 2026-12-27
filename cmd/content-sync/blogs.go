@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"docs.svc.plus/internal/content"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -69,6 +70,7 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 	if err != nil {
 		return report, fmt.Errorf("read knowledge revision: %w", err)
 	}
+	ignoreRules := content.LoadIgnoreRules(repo)
 	files := os.DirFS(repo)
 	articles := map[string]*article{}
 	translations := map[string]map[string]*article{}
@@ -82,7 +84,7 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 		if !entry.Type().IsRegular() || !strings.EqualFold(path.Ext(file), ".md") {
 			return nil
 		}
-		if isExcludedBlogFile(file) {
+		if isExcludedBlogFile(file) || ignoreRules.IsExcluded(file) {
 			return nil
 		}
 		raw, err := fs.ReadFile(files, file)
@@ -95,6 +97,9 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 		}
 		if skip {
 			return nil
+		}
+		if ignoreRules.IsNoindex(file) {
+			post.meta["noindex"] = true
 		}
 		if translations[post.stem] == nil {
 			translations[post.stem] = map[string]*article{}
@@ -170,7 +175,7 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 		var images []string
 		for _, image := range metadataImages(post.meta) {
 			if resolved := resolve(image); resolved != "" {
-				images = append(images, resolved)
+				images = append(images, blogImagePublicURL(resolved, ""))
 			}
 		}
 		if len(images) > 0 {
@@ -279,6 +284,14 @@ func isBlogDraftOrReserved(source map[string]any, title string) bool {
 			}
 		}
 	}
+	if raw, ok := source["status"]; ok && raw != nil {
+		if s, ok := raw.(string); ok {
+			switch strings.ToLower(strings.TrimSpace(s)) {
+			case "draft", "planning", "review-draft", "research", "fact-review", "outline":
+				return true
+			}
+		}
+	}
 	if strings.Contains(title, "预留案例") || strings.HasSuffix(strings.TrimSpace(title), "Reserved") {
 		return true
 	}
@@ -326,6 +339,9 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 		return nil, false, fmt.Errorf("%s: %w", file, err)
 	}
 	title, description := markdownMetadata(body)
+	if isVagueBlogTitle(title) {
+		title = ""
+	}
 	if authored, ok := source["title"].(string); ok && strings.TrimSpace(authored) != "" {
 		title = authored
 	}
@@ -354,7 +370,7 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 	}
 
 	meta := map[string]any{"title": title, "description": description, "type": "blog", "tags": []string{}}
-	for _, key := range []string{"date", "tags", "author", "authors", "images", "image", "cover"} {
+	for _, key := range []string{"date", "tags", "author", "authors", "images", "image", "cover", "canonical", "noindex"} {
 		if value, ok := source[key]; ok && value != nil {
 			meta[key] = value
 		}
@@ -456,6 +472,15 @@ func markdownMetadata(body []byte) (title, description string) {
 		description = string([]rune(description)[:219]) + "…"
 	}
 	return
+}
+
+func isVagueBlogTitle(title string) bool {
+	switch strings.ToLower(strings.TrimSpace(title)) {
+	case "概述", "简介", "总览", "前言", "引言", "目录", "背景", "overview", "summary", "introduction", "readme", "index":
+		return true
+	default:
+		return false
+	}
 }
 
 func isBoilerplateSummary(p string) bool {
@@ -620,4 +645,25 @@ func isHeadingOnlyStub(body string) bool {
 		return false
 	}
 	return headings > 0
+}
+
+// blogImagePublicURL turns a site-root blog image path such as
+// "/blogs/media/content/<column>/assets/cover.webp" into the absolute public URL
+// https://xworktech.com/blogs/media/content/<column>/assets/cover.webp.
+//
+// The blogs Hugo site uses baseURL https://xworktech.com/blogs/, so a root-relative
+// "/blogs/..." entry in front matter "images:" is absolutized against that base
+// path and ends up as https://xworktech.com/blogs/blogs/media/... in og:image and
+// twitter:image. Absolute URLs are emitted unchanged. Other values (external URLs,
+// paths that do not start with /blogs/) are returned as-is.
+func blogImagePublicURL(image, baseURL string) string {
+	image = strings.TrimSpace(image)
+	if image == "" || !strings.HasPrefix(image, "/blogs/") {
+		return image
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		base = "https://xworktech.com"
+	}
+	return base + image
 }

@@ -40,6 +40,10 @@ type DocVersion struct {
 	Plaintext   string    `json:"plaintext,omitempty"`
 	SourcePath  string    `json:"sourcePath,omitempty"`
 	EditURL     string    `json:"editUrl,omitempty"`
+	Noindex     bool      `json:"noindex,omitempty"`
+	Canonical   string    `json:"canonical,omitempty"`
+	Entity      string    `json:"entity,omitempty"`
+	DocType     string    `json:"doc_type,omitempty"`
 	HTML        string    `json:"html"`
 	TOC         []TOCItem `json:"toc"`
 	Category    string    `json:"category,omitempty"`
