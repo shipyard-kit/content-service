@@ -1,9 +1,12 @@
 import { Hono, type Context } from "hono";
 import { resolveLegacyDocRedirect } from "./redirects.ts";
+import { buildMcpServerCard, getMcpMode, handleMcpRequest, mcpCorsHeaders } from "./mcp.ts";
 
 export interface ContentEdgeEnv {
   CONTENT_PAGES_ORIGIN?: string;
   CANONICAL_ORIGIN?: string;
+  MCP_ORIGIN_URL?: string;
+  MCP_ORIGIN_TIMEOUT_MS?: string;
 }
 
 export interface ContentEdgeDeps {
@@ -187,6 +190,10 @@ export function createApp(deps: ContentEdgeDeps = {}) {
       service: "content-service-edge",
       mode: "static-pages-only",
       pagesOrigin: getPagesOrigin(c.env),
+      mcp: {
+        endpoint: "/mcp",
+        mode: getMcpMode(c.env),
+      },
     }),
   );
 
@@ -197,8 +204,42 @@ export function createApp(deps: ContentEdgeDeps = {}) {
       service: "content-service-edge",
       mode: "static-pages-only",
       pagesOrigin: getPagesOrigin(c.env),
+      mcp: {
+        endpoint: "/mcp",
+        mode: getMcpMode(c.env),
+      },
     }),
   );
+
+  const getCanonicalOrigin = (env?: ContentEdgeEnv): string => {
+    const configured = env?.CANONICAL_ORIGIN?.trim();
+    return (configured && configured.length > 0 ? configured : "https://xworktech.com").replace(/\/+$/, "");
+  };
+
+  app.on(["GET", "OPTIONS"], "/.well-known/mcp/server-card.json", (c) => {
+    if (c.req.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: mcpCorsHeaders() });
+    }
+    const headers = mcpCorsHeaders({
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": PUBLIC_CACHE_CONTROL,
+    });
+    return new Response(JSON.stringify(buildMcpServerCard(getCanonicalOrigin(c.env), c.env), null, 2), {
+      status: 200,
+      headers,
+    });
+  });
+
+  app.on(["GET", "POST", "OPTIONS"], "/mcp", (c) => {
+    const rawTimeout = c.env?.MCP_ORIGIN_TIMEOUT_MS ? Number(c.env.MCP_ORIGIN_TIMEOUT_MS) : undefined;
+    return handleMcpRequest(c.req.raw, {
+      fetchFn,
+      pagesOrigin: getPagesOrigin(c.env),
+      canonicalOrigin: getCanonicalOrigin(c.env),
+      originUrl: c.env?.MCP_ORIGIN_URL?.trim() || undefined,
+      originTimeoutMs: rawTimeout && Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : undefined,
+    });
+  });
 
   const handleBlogRedirect = (c: Context<{ Bindings: ContentEdgeEnv }>) => {
     const reqUrl = new URL(c.req.url);

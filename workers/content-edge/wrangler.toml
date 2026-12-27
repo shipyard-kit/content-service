@@ -5,3 +5,8 @@ compatibility_date = "2025-11-01"
 [vars]
 CONTENT_PAGES_ORIGIN = "https://xworktech-content-pages.pages.dev"
 CANONICAL_ORIGIN = "https://xworktech.com"
+
+# Optional: enable hybrid MCP dispatch (authenticated write/planning calls forwarded to Go content-mcp origin).
+# Leave unset for public edge-readonly mode.
+# MCP_ORIGIN_URL = "https://mcp-origin.example.com/mcp"
+# MCP_ORIGIN_TIMEOUT_MS = "8000"
