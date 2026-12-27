@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { resolveLegacyDocRedirect } from "./redirects.ts";
 
 export interface ContentEdgeEnv {
   CONTENT_PAGES_ORIGIN?: string;
@@ -390,7 +391,14 @@ export function createApp(deps: ContentEdgeDeps = {}) {
   });
 
   app.on(["GET", "HEAD"], "/docs", (c) => serveStaticFromPages(c));
-  app.on(["GET", "HEAD"], "/docs/*", (c) => serveStaticFromPages(c));
+  app.on(["GET", "HEAD"], "/docs/*", (c) => {
+    const reqUrl = new URL(c.req.url);
+    const legacyTarget = resolveLegacyDocRedirect(reqUrl.pathname);
+    if (legacyTarget) {
+      return redirect(legacyTarget + reqUrl.search, 301);
+    }
+    return serveStaticFromPages(c);
+  });
   app.on(["GET", "HEAD"], "/blogs", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/blogs/*", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/ebooks", (c) => serveStaticFromPages(c));

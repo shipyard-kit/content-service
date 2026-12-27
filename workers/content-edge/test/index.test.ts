@@ -570,3 +570,23 @@ test("static assets ignore Accept: text/markdown and do not probe .../index.md",
   assert.equal(res.headers.get("link"), null);
   assert.deepEqual(seenUrls, ["https://xworktech-content-pages.pages.dev/docs/css/site.css"]);
 });
+
+test("legacy reorganized /docs/* routes 301 redirect to canonical product and English-slug URLs", async () => {
+  const app = createApp();
+  const cases: Array<[string, string]> = [
+    ["/docs/reference/xconnect-guides/?utm=test", "/docs/xconnect/guides/?utm=test"],
+    ["/docs/reference/xconnect-zero-control-data-plane/", "/docs/xconnect-zero/"],
+    ["/docs/reference/xworkmate-dsh-distro/", "/docs/xworkmate/dsh-distro/"],
+    ["/docs/reference/cloud-neutral-saas-architecture-whitepaper/", "/docs/whitepapers/cloud-neutral-saas-architecture-whitepaper/"],
+    ["/docs/reference/xconnect-first-subscription.zh", "/docs/xconnect/first-subscription/"],
+    [
+      "/docs/reference/platform-delivery/architecture/" + encodeURIComponent("多集群网络互联与全局CIDR规划架构规范白皮书"),
+      "/docs/whitepapers/multi-cluster-network-global-cidr-whitepaper/",
+    ],
+  ];
+  for (const [fromPath, expectedLocation] of cases) {
+    const res = await app.request("https://xworktech.com" + fromPath, { method: "GET" });
+    assert.equal(res.status, 301, "expected 301 for " + fromPath);
+    assert.equal(res.headers.get("location"), expectedLocation, "unexpected target for " + fromPath);
+  }
+});

@@ -108,7 +108,9 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 		}
 
 		colWeight := 1000 + (colIdx+1)*10
-		if w, ok := colWeights[col.Slug]; ok {
+		if w, ok := docsCollectionWeights[col.Slug]; ok {
+			colWeight = w
+		} else if w, ok := colWeights[col.Slug]; ok {
 			colWeight = w
 		}
 		colMeta := map[string]any{
@@ -156,13 +158,14 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 				continue
 			}
 			preferred := page.Version
+			docTitle := normalizeMirrorDocTitle(col.Slug, preferred.Title)
 
 			route := "/docs/" + col.Slug + "/" + preferred.Slug
 			if _, dup := exportedRoutes[route]; dup {
 				continue
 			}
 			exportedRoutes[route] = struct{}{}
-			report.Pages[route] = preferred.Title
+			report.Pages[route] = docTitle
 			report.PageCount++
 
 			weight := (verIdx + 1) * 10
@@ -180,7 +183,7 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			docURL := "/" + col.Slug + "/" + preferred.Slug + "/"
 			meta := map[string]any{
 				"type":        "docs",
-				"title":       preferred.Title,
+				"title":       docTitle,
 				"description": preferred.Description,
 				"weight":      weight,
 				"date":        dateVal,
@@ -190,9 +193,12 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			if preferred.Category != "" {
 				meta["categories"] = []string{preferred.Category}
 			}
-			// Internal repository metadata files stay reachable but are marked
-			// noindex and dropped from the sitemap.
-			if isInternalDocMetaPage(preferred.Slug, ver.Slug) {
+			if preferred.Canonical != "" {
+				meta["canonical"] = preferred.Canonical
+			}
+			// Internal repository metadata files and frontmatter/IGNORE.md noindex pages
+			// stay reachable but are marked noindex and dropped from the sitemap.
+			if preferred.Noindex || isInternalDocMetaPage(preferred.Slug, ver.Slug) {
 				meta["noindex"] = true
 			}
 
@@ -426,19 +432,77 @@ func copyStaticTree(src, dst string, maxBytes int64) (int, error) {
 // docsCollectionSummaries holds reader-facing Chinese summaries for the /docs/ collection cards.
 // They are defined here (not in knowledge/docs/01-console..04-postgresql) because those four
 // directories are cleared and re-copied from the upstream service repositories every day.
+// docsCollectionWeights keeps high-value content (whitepapers, core products,
+// Open Platform solutions) at the top of /docs/ while placing daily-mirrored
+// internal microservice reference collections after them.
+var docsCollectionWeights = map[string]int{
+	"get-started":              10,
+	"whitepapers":              20,
+	"xworkmate":                30,
+	"xconnect":                 40,
+	"xconnect-zero":            50,
+	"open-platform":            60,
+	"ai-collaboration-guide":   70,
+	"performance-optimization": 80,
+	"reference":                90,
+	"website":                  100,
+	"design":                   105,
+	"core-concepts":            110,
+	"integrations":             120,
+	"01-console":               210,
+	"02-accounts":              220,
+	"03-rag-server":            230,
+	"04-postgresql":            240,
+}
+
+var mirrorServiceTitlePrefixes = map[string]struct {
+	prefix string
+	tokens []string
+}{
+	"01-console":    {prefix: "Console 控制台", tokens: []string{"console", "控制台"}},
+	"02-accounts":   {prefix: "Accounts 身份与计费", tokens: []string{"account", "账号", "身份"}},
+	"03-rag-server": {prefix: "RAG Server 知识检索", tokens: []string{"rag"}},
+	"04-postgresql": {prefix: "PostgreSQL 数据服务", tokens: []string{"postgres", "pg"}},
+}
+
+// normalizeMirrorDocTitle adds a service-name prefix to generic titles inside the
+// four daily-mirrored service collections so /docs/ pages have unique, search-friendly titles.
+func normalizeMirrorDocTitle(colSlug, title string) string {
+	trimmed := strings.TrimSpace(title)
+	if trimmed == "" {
+		return trimmed
+	}
+	cfg, ok := mirrorServiceTitlePrefixes[colSlug]
+	if !ok {
+		return trimmed
+	}
+	lower := strings.ToLower(trimmed)
+	for _, tok := range cfg.tokens {
+		if strings.Contains(lower, tok) {
+			return trimmed
+		}
+	}
+	return cfg.prefix + "：" + trimmed
+}
+
 var docsCollectionSummaries = map[string]string{
-	"get-started":              "从这里开始了解 XWorkTech 三个核心产品（XWorkmate、XConnect、XConnect Zero）与 Open Platform 开源解决方案的文档入口与阅读路径。",
-	"core-concepts":            "XWorkTech 文档的基础认知：围绕 XWorkmate、XConnect、XConnect Zero 与 Open Platform 的信息架构、双语组织与发布流程。",
-	"integrations":             "XWorkmate、XConnect、XConnect Zero 与 Open Platform 相关服务的集成总览、服务文档接入与同步链路说明。",
-	"01-console":               "Console 控制台：XWorkTech 产品的统一 Web 控制台，涵盖用户中心、订阅与订单、下载入口、管理后台及部署运维。",
-	"02-accounts":              "Accounts 身份与计费服务：统一账号、登录认证、订阅套餐与配额、Stripe 计费结算及事务邮件的接口与运维文档。",
-	"03-rag-server":            "RAG Server 知识检索服务：知识库接入、文档索引、检索增强生成（RAG）接口、鉴权配置与部署运维指南。",
-	"04-postgresql":            "PostgreSQL 托管数据服务：数据库架构、部署与迁移、备份恢复、性能基准、安全策略与运维手册。",
-	"design":                   "AI Workspace 顶层架构与远景设计系列，以及 Console 内容服务、平台操作中心等架构设计文档。",
+	"get-started":              "入门导航：快速了解 XWorkTech 架构白皮书、Open Platform 解决方案与 XWorkmate、XConnect、XConnect Zero 核心产品文档。",
+	"whitepapers":              "架构白皮书系列：云中立 SaaS、多云平台工程、Global Mesh、Fluxgate 边缘网关、可观测性与开源 AI Bot 自建技术白皮书。",
+	"xworkmate":                "XWorkmate 核心产品文档：DeepSeek Harness 发行版、AI Workspace 顶层架构、A2A Agent Mesh 与 SRE Agent 闭环实践。",
+	"xconnect":                 "XConnect 核心产品文档：跨平台 AI 联网与诊断客户端的安装配置、使用攻略、智能分流、网络排障与订阅开通指南。",
+	"xconnect-zero":            "XConnect Zero 核心产品文档：可自托管零信任覆盖网络（xconnect-one）控制面与数据面架构、混合部署与控制台契约。",
+	"open-platform":            "Open Platform 开源解决方案系列：DevOps 与多云治理解决方案合集、可观测数据与 FinOps、多云 IaC/GitOps 与平台交付手册。",
 	"ai-collaboration-guide":   "《与 AI 协作参考指南》专栏：从 Chat 到 Specialist 的六大角色体系，以及商业闭源与开放权重模型的混合智能路由实践。",
-	"performance-optimization": "性能与验收：边缘反向代理、内存与日志优化、免费代理上传验收及全链路 k6 压测的分析报告与实测记录。",
-	"reference":                "参考资料：云中立 SaaS、平台工程与多云架构白皮书，以及 Proxy Server 部署形态、内容规范与覆盖矩阵。",
-	"website":                  "公司与合规：XWork Technologies LLC 公司主页、XWorkmate、XConnect、XConnect Zero 产品矩阵与第三方合规审核规范。",
+	"performance-optimization": "性能与压测：边缘反向代理演进、低延迟流式传输优化、内存治理与全链路 k6 压测实测报告。",
+	"reference":                "跨产品技术参考：Proxy Server 部署形态、Supabase 与 Stripe 多主体架构、QMD 与 MCP 网关规范及内容元数据契约。",
+	"website":                  "公司与合规：XWork Technologies LLC 公司主页、产品矩阵与第三方应用商店合规审核规范。",
+	"design":                   "系统架构设计：Console 与内容服务架构规范、平台操作中心设计文档。",
+	"core-concepts":            "文档基础认知：围绕 XWorkTech 文档体系的信息架构、双语组织与发布流程。",
+	"integrations":             "服务集成说明：平台微服务文档接入与自动化同步链路说明。",
+	"01-console":               "【平台微服务参考】Console 控制台：统一 Web 控制台、用户中心、订阅与订单、管理后台及部署运维。",
+	"02-accounts":              "【平台微服务参考】Accounts 身份与计费服务：统一账号认证、套餐配额、Stripe 结算与事务邮件文档。",
+	"03-rag-server":            "【平台微服务参考】RAG Server 知识检索服务：知识库接入、文档索引、检索增强生成接口与部署运维。",
+	"04-postgresql":            "【平台微服务参考】PostgreSQL 托管数据服务：数据库架构、部署迁移、备份恢复、安全策略与运维手册。",
 }
 
 // isNoisyDocSummary reports summaries that are upstream templates, raw Markdown tables,
