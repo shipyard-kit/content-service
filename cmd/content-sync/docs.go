@@ -190,6 +190,11 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			if preferred.Category != "" {
 				meta["categories"] = []string{preferred.Category}
 			}
+			// Internal repository metadata files stay reachable but are marked
+			// noindex and dropped from the sitemap.
+			if isInternalDocMetaPage(preferred.Slug, ver.Slug) {
+				meta["noindex"] = true
+			}
 
 			body := prepareDocBody(docsRoot, repo, out, page.Version, &report, assetMap)
 			// Sanitize filename to avoid Hugo leaf-bundle collisions (e.g. index.md / README.md).
@@ -451,6 +456,25 @@ func isNoisyDocSummary(desc string) bool {
 	}
 	if strings.HasPrefix(d, "|") || strings.Count(d, "|") >= 3 {
 		return true
+	}
+	return false
+}
+
+// internalDocMetaPages are repository housekeeping files that are published for
+// reference but should not be indexed by search engines.
+var internalDocMetaPages = map[string]bool{
+	"AGENTS":            true,
+	"DOC_COVERAGE":      true,
+	"COMPLETION_REPORT": true,
+	"SEO-AUDIT-REPORT":  true,
+	"SEO-WORK-SUMMARY":  true,
+}
+
+func isInternalDocMetaPage(slugs ...string) bool {
+	for _, slug := range slugs {
+		if internalDocMetaPages[path.Base(strings.Trim(strings.TrimSpace(slug), "/"))] {
+			return true
+		}
 	}
 	return false
 }

@@ -92,18 +92,19 @@ test("GET /docs/*, /blogs/*, and /ebooks/* serve static HTML from Cloudflare Pag
   assert.equal(ebooksRes.status, 200);
   assert.equal(ebooksRes.headers.get("x-content-edge"), "cf-worker-pages");
 
+  // Slashless content homes are canonicalized with a 301 before reaching Pages.
   const ebooksNoSlash = await app.request("https://console.svc.plus/ebooks");
-  assert.equal(ebooksNoSlash.status, 200);
+  assert.equal(ebooksNoSlash.status, 301);
+  assert.equal(ebooksNoSlash.headers.get("location"), "/ebooks/");
 
   assert.deepEqual(seenUrls, [
     "https://xworktech-content-pages.pages.dev/docs/03-rag-server/usage/cli",
     "https://xworktech-content-pages.pages.dev/blogs/launch-edge",
     "https://xworktech-content-pages.pages.dev/ebooks",
-    "https://xworktech-content-pages.pages.dev/ebooks",
   ]);
 });
 
-test("HEAD /docs returns 200 with empty body", async () => {
+test("HEAD /docs/ returns 200 with empty body", async () => {
   const app = createApp({
     cache: null,
     fetchFn: async () =>
@@ -113,7 +114,7 @@ test("HEAD /docs returns 200 with empty body", async () => {
       }),
   });
 
-  const res = await app.request("https://xworktech.com/docs", { method: "HEAD" });
+  const res = await app.request("https://xworktech.com/docs/", { method: "HEAD" });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("x-content-edge"), "cf-worker-pages");
   assert.equal(await res.text(), "");
@@ -219,13 +220,84 @@ test("Pages legacy redirects stay on the reader's host and keep the query", asyn
 test("ordinary Pages directory redirects preserve the 200 on slashless links", async () => {
   const app = createApp({
     cache: null,
-    fetchFn: async (input) => String(input).endsWith("/docs")
-      ? new Response(null, { status: 308, headers: { Location: "/docs/" } })
+    fetchFn: async (input) => String(input).endsWith("/docs/03-rag-server")
+      ? new Response(null, { status: 308, headers: { Location: "/docs/03-rag-server/" } })
       : new Response("<h1>Docs</h1>", { headers: { "Content-Type": "text/html" } }),
   });
-  const response = await app.request("https://xworktech.com/docs");
+  const response = await app.request("https://xworktech.com/docs/03-rag-server");
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "<h1>Docs</h1>");
+});
+
+test("slashless content homes and legacy /zh language roots 301 to the canonical home and keep the query", async () => {
+  const seenUrls: string[] = [];
+  const app = createApp({
+    cache: null,
+    fetchFn: async (input) => {
+      seenUrls.push(String(input));
+      return new Response("<h1>Home</h1>", { headers: { "Content-Type": "text/html" } });
+    },
+  });
+  const cases: Array<[string, string]> = [
+    ["/docs", "/docs/"],
+    ["/blogs", "/blogs/"],
+    ["/ebooks", "/ebooks/"],
+    ["/docs/zh", "/docs/"],
+    ["/docs/zh/", "/docs/"],
+    ["/blogs/zh", "/blogs/"],
+    ["/blogs/zh/", "/blogs/"],
+    ["/ebooks/zh", "/ebooks/"],
+    ["/ebooks/zh/", "/ebooks/"],
+  ];
+  for (const [from, to] of cases) {
+    for (const method of ["GET", "HEAD"]) {
+      const plain = await app.request(`https://xworktech.com${from}`, { method });
+      assert.equal(plain.status, 301, `${method} ${from}`);
+      assert.equal(plain.headers.get("location"), to, `${method} ${from}`);
+      assert.equal(plain.headers.get("x-content-edge"), "cf-worker-redirect");
+
+      const withQuery = await app.request(`https://xworktech.com${from}?utm_source=test&lang=zh`, { method });
+      assert.equal(withQuery.status, 301, `${method} ${from} with query`);
+      assert.equal(withQuery.headers.get("location"), `${to}?utm_source=test&lang=zh`, `${method} ${from} with query`);
+    }
+  }
+  // Redirects are answered by the Worker itself and never reach Pages.
+  assert.deepEqual(seenUrls, []);
+
+  // Canonical homes with a trailing slash are still served.
+  for (const home of ["/docs/", "/blogs/", "/ebooks/"]) {
+    const res = await app.request(`https://xworktech.com${home}`);
+    assert.equal(res.status, 200, home);
+  }
+});
+
+test("/docs/zh/sitemap.xml and other /zh assets are still served", async () => {
+  const seenUrls: string[] = [];
+  const app = createApp({
+    cache: null,
+    fetchFn: async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.endsWith("/sitemap.xml")) {
+        return new Response("<urlset></urlset>", { headers: { "Content-Type": "application/xml" } });
+      }
+      return new Response("<h1>Page</h1>", { headers: { "Content-Type": "text/html" } });
+    },
+  });
+  for (const path of ["/docs/zh/sitemap.xml", "/blogs/zh/sitemap.xml", "/ebooks/zh/sitemap.xml"]) {
+    const res = await app.request(`https://xworktech.com${path}`);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers.get("content-type"), "application/xml");
+  }
+  // Nested paths under /zh are not redirected either.
+  const nested = await app.request("https://xworktech.com/docs/zh/some-page/");
+  assert.notEqual(nested.status, 301);
+  assert.deepEqual(seenUrls, [
+    "https://xworktech-content-pages.pages.dev/docs/zh/sitemap.xml",
+    "https://xworktech-content-pages.pages.dev/blogs/zh/sitemap.xml",
+    "https://xworktech-content-pages.pages.dev/ebooks/zh/sitemap.xml",
+    "https://xworktech-content-pages.pages.dev/docs/zh/some-page",
+  ]);
 });
 
 test("unmatched paths return clean 404 without Go origin fallback", async () => {
@@ -287,7 +359,7 @@ test("Accept: text/markdown fetches .../index.md and emits Agent Readiness heade
   assert.ok(getRes.headers.get("link")?.includes('</.well-known/mcp/server-card.json>; rel="mcp-server"'));
   assert.equal(await getRes.text(), markdownBody);
 
-  const headRes = await app.request("https://xworktech.com/docs", {
+  const headRes = await app.request("https://xworktech.com/docs/", {
     method: "HEAD",
     headers: { Accept: "text/markdown" },
   });
