@@ -604,3 +604,45 @@ test("archived /blogs/* paths return 301 to canonical column or article", async 
     assert.equal(res.headers.get("location"), expectedLocation, "unexpected target for " + fromPath);
   }
 });
+
+test("retired /ebooks/google-2026-70-tips paths 301 to the single-page solution and other e-books are untouched", async () => {
+  const seen: string[] = [];
+  const app = createApp({
+    fetchFn: async (input) => {
+      seen.push(String(input));
+      return new Response("<html>ebook</html>", { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+    },
+    cache: null,
+  });
+  const target = "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/";
+  const retired = [
+    "/ebooks/google-2026-70-tips/",
+    "/ebooks/google-2026-70-tips",
+    ...Array.from({ length: 9 }, (_, i) => `/ebooks/google-2026-70-tips/ch-0${i + 1}/`),
+    "/ebooks/_print/google-2026-70-tips/",
+    "/ebooks/en/google-2026-70-tips/",
+  ];
+  for (const fromPath of retired) {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await app.request("https://xworktech.com" + fromPath, { method });
+      assert.equal(res.status, 301, `expected 301 for ${method} ${fromPath}`);
+      assert.equal(res.headers.get("location"), target, `unexpected target for ${fromPath}`);
+    }
+  }
+  const withQuery = await app.request("https://xworktech.com/ebooks/google-2026-70-tips/ch-03/?utm=1");
+  assert.equal(withQuery.status, 301);
+  assert.equal(withQuery.headers.get("location"), target + "?utm=1");
+  assert.equal(seen.length, 0, "retired e-book paths must not reach Pages");
+
+  for (const keep of [
+    "/ebooks/",
+    "/ebooks/it-history/",
+    "/ebooks/agent-teams-9grid/",
+    "/ebooks/agent-teams-9grid/ch-01/",
+    "/ebooks/_print/it-history/",
+    "/ebooks/google-2026-70-tips-extra/",
+  ]) {
+    const res = await app.request("https://xworktech.com" + keep);
+    assert.equal(res.status, 200, `expected 200 for ${keep}`);
+  }
+});

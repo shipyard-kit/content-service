@@ -409,7 +409,14 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     return serveStaticFromPages(c);
   });
   app.on(["GET", "HEAD"], "/ebooks", (c) => serveStaticFromPages(c));
-  app.on(["GET", "HEAD"], "/ebooks/*", (c) => serveStaticFromPages(c));
+  app.on(["GET", "HEAD"], "/ebooks/*", (c) => {
+    const reqUrl = new URL(c.req.url);
+    const legacyTarget = resolveLegacyDocRedirect(reqUrl.pathname);
+    if (legacyTarget) {
+      return redirect(legacyTarget + reqUrl.search, 301);
+    }
+    return serveStaticFromPages(c);
+  });
 
   app.all("*", () => unavailable("Not Found", 404, "cf-worker-not-found"));
 
