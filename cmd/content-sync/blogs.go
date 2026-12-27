@@ -228,6 +228,35 @@ func isExcludedBlogFile(file string) bool {
 	if base == "readme.md" && (strings.Contains(lower, "/records/") || strings.Contains(lower, "/examples/")) {
 		return true
 	}
+	return isNonCoreSocialOrSupportFile(lower, stem)
+}
+
+// isNonCoreSocialOrSupportFile filters social-distribution copies and editorial support
+// material so /blogs/ stays focused on product docs, long-form blogs and solutions.
+// Note: wechat.md is intentionally NOT excluded by name, because for several series
+// (for example guance series-v3) the wechat.md file is the canonical long-form article.
+func isNonCoreSocialOrSupportFile(lower, stem string) bool {
+	for _, seg := range strings.Split(lower, "/") {
+		switch seg {
+		case "xhs", "xiaohongshu", "threads", "thread", "x-threads", "tweets", "twitter":
+			return true
+		}
+	}
+	switch stem {
+	case "xhs", "xiaohongshu", "xhs-draft", "x-thread", "x-threads", "thread", "threads",
+		"tweet", "tweets", "twitter", "twitter-thread",
+		"fact-sheet", "outline", "diagrams-readme", "notes-discrepancies", "evidence-and-followups",
+		"quarterly-plan":
+		return true
+	}
+	for _, suffix := range []string{"-xhs", "_xhs", "-xiaohongshu", "-x-thread", "-thread", "-tweet", "-template", "_template", ".template"} {
+		if strings.HasSuffix(stem, suffix) {
+			return true
+		}
+	}
+	if strings.Contains(stem, "-xhs-") || strings.Contains(stem, "-x-thread-") {
+		return true
+	}
 	return false
 }
 
@@ -246,6 +275,29 @@ func isBlogDraftOrReserved(source map[string]any, title string) bool {
 	}
 	if strings.Contains(title, "预留案例") || strings.HasSuffix(strings.TrimSpace(title), "Reserved") {
 		return true
+	}
+	return false
+}
+
+// isNonCoreBlogBody detects placeholder, stub and internal-only pages that are not
+// product blogs, long-form articles or solutions.
+func isNonCoreBlogBody(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	if isHeadingOnlyStub(trimmed) {
+		return true
+	}
+	if strings.Contains(trimmed, "内部，不发布") || strings.Contains(trimmed, "内部,不发布") {
+		return true
+	}
+	if len(trimmed) < 400 {
+		for _, marker := range []string{
+			"[Content to be added", "[内容待补充", "captures cloud-neutral radar coverage",
+			"本主题已整理为完整", "Weekly radar notes that span all domains", "是素材归档",
+		} {
+			if strings.Contains(trimmed, marker) {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -275,6 +327,9 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 		title = wordSpace.ReplaceAllString(path.Base(stem), " ")
 	}
 	if isBlogDraftOrReserved(source, title) {
+		return nil, true, nil
+	}
+	if isNonCoreBlogBody(string(body)) {
 		return nil, true, nil
 	}
 	if authored, ok := source["description"].(string); ok && strings.TrimSpace(authored) != "" {
@@ -533,4 +588,30 @@ func writeFile(root, file string, data []byte) error {
 		return err
 	}
 	return os.WriteFile(target, data, 0o644)
+}
+
+// isHeadingOnlyStub reports a body that contains only Markdown headings (and blank
+// lines or horizontal rules), such as the 78-byte shell
+// content/00-global/news/Cloud-Neutral-Radar-Platform-Foundation-k3s.md.
+// Any prose, list, table, image, link or code line keeps the article.
+func isHeadingOnlyStub(body string) bool {
+	headings := 0
+	for _, line := range strings.Split(body, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			return false
+		}
+		if t == "---" || t == "***" || t == "___" {
+			continue
+		}
+		if strings.HasPrefix(t, "#") {
+			headings++
+			continue
+		}
+		return false
+	}
+	return headings > 0
 }

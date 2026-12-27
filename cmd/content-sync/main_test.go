@@ -179,3 +179,146 @@ func TestPolishFilteringAndEbookFences(t *testing.T) {
 		t.Errorf("expected reserved case skipped, got skip=%v err=%v", skipReserved, err)
 	}
 }
+
+func TestNonCoreSocialAndSupportBlogFilesExcluded(t *testing.T) {
+	excluded := []string{
+		// /xhs/ directories and Xiaohongshu copies
+		"content/03-observability/guance-data-ai/articles/01-free-tier-for-indie-saas/xhs.md",
+		"content/03-observability/guance-data-ai/series-v3/01-low-cost-stack-blindspots/xhs/index.md",
+		"content/00-global/essays/launch-xhs.zh.md",
+		"content/00-global/essays/launch_xhs.md",
+		"content/00-global/essays/xiaohongshu/post.md",
+		// X thread copies
+		"content/00-global/essays/threads/launch.md",
+		"content/00-global/essays/launch-x-thread.md",
+		"content/00-global/essays/twitter-thread.md",
+		"content/00-global/essays/tweets.md",
+		// templates
+		"content/02-iac-devops/baseline/records/prod-v2-v3-20261019/web-saas-generation-snapshot-recovery-template.zh.md",
+		"content/02-iac-devops/baseline/postmortem_template.md",
+		// editorial support material
+		"content/03-observability/guance-data-ai/series-v4/R3-readonly-mcp-explain/fact-sheet.md",
+		"content/03-observability/guance-data-ai/series-v4/R3-readonly-mcp-explain/outline.md",
+		"content/03-observability/guance-data-ai/articles/_shared/diagrams-README.md",
+		"content/03-observability/guance-data-ai/articles/_shared/notes-discrepancies.md",
+		"content/03-observability/guance-data-ai/articles/01-free-tier-for-indie-saas/evidence-and-followups.md",
+		"content/03-observability/guance-data-ai/series-v4/quarterly-plan.md",
+	}
+	for _, f := range excluded {
+		if !isExcludedBlogFile(f) {
+			t.Errorf("expected %s to be excluded", f)
+		}
+	}
+	kept := []string{
+		// wechat.md is the canonical long-form article for several series
+		"content/03-observability/guance-data-ai/series-v3/02-free-zone-quota-ledger/wechat.md",
+		"content/03-observability/guance-data-ai/series-v4/01-free-zone-onboarding/wechat.md",
+		"content/00-global/essays/2025-Living-With-AI-Daily.md",
+		"content/00-global/news/Cloud-Neutral-Radar-Platform-Foundation-k3s.md",
+		"content/02-iac-devops/argo-cd/03-application-and-sync-model.md",
+		"content/00-global/use-cases/case_02/solution.md",
+		// names that merely contain similar words must not be filtered
+		"content/04-infra-platform/thread-safety-in-go.md",
+		"content/05-data-ai/template-engines-compared.md",
+	}
+	for _, f := range kept {
+		if isExcludedBlogFile(f) {
+			t.Errorf("expected %s to be kept", f)
+		}
+	}
+}
+
+func TestHeadingOnlyStubAndInternalBlogBodiesSkipped(t *testing.T) {
+	stub := "# Cloud-Neutral 资讯雷达｜平台基础设施底座 · KVM / QEMU\n\n# K3S\n\n"
+	if len(stub) != 78 {
+		t.Fatalf("fixture should be the 78-byte shell, got %d bytes", len(stub))
+	}
+	_, skip, err := readArticle("content/00-global/news/Cloud-Neutral-Radar-Platform-Foundation-k3s.md", []byte(stub))
+	if err != nil || !skip {
+		t.Errorf("expected heading-only shell skipped, got skip=%v err=%v", skip, err)
+	}
+	for _, body := range []string{
+		"# 标题\n\n---\n\n## 小节\n",
+		"---\ntitle: 空壳\n---\n\n# 空壳\n",
+	} {
+		_, skip, err := readArticle("content/00-global/news/stub.md", []byte(body))
+		if err != nil || !skip {
+			t.Errorf("expected stub %q skipped, got skip=%v err=%v", body, skip, err)
+		}
+	}
+	// Short but real articles must be kept.
+	for _, body := range []string{
+		"# Global Essays\n\nLong-form essays that apply across all cloud-neutral domains.\n\n- [V1 到 V6](v1-v6/README.md)\n",
+		"# 产品聚焦\n\nXConnect 产品聚焦短文。\n",
+		"# 图解\n\n![架构图](arch.png)\n",
+		"# 代码\n\n```bash\n# comment\n```\n",
+		"# Cloud-Neutral 资讯雷达｜平台基础设施底座 · KVM / QEMU\n\nKVM 与 QEMU 的平台底座说明正文。\n",
+	} {
+		_, skip, err := readArticle("content/00-global/essays/short.md", []byte(body))
+		if err != nil || skip {
+			t.Errorf("expected short article %q kept, got skip=%v err=%v", body, skip, err)
+		}
+	}
+	_, skip, err = readArticle("content/00-global/internal.md", []byte("# 内部记录\n\n本文内部，不发布。\n"))
+	if err != nil || !skip {
+		t.Errorf("expected internal-only page skipped, got skip=%v err=%v", skip, err)
+	}
+	_, skip, err = readArticle("content/00-global/placeholder.md", []byte("# 占位\n\n[内容待补充]\n"))
+	if err != nil || !skip {
+		t.Errorf("expected placeholder page skipped, got skip=%v err=%v", skip, err)
+	}
+}
+
+func TestDocsCollectionSummariesCuratedAndNoisySummariesDropped(t *testing.T) {
+	for _, slug := range []string{"get-started", "core-concepts", "integrations", "01-console", "02-accounts", "03-rag-server", "04-postgresql", "design", "ai-collaboration-guide", "performance-optimization", "reference", "website"} {
+		s, ok := docsCollectionSummaries[slug]
+		if !ok || strings.TrimSpace(s) == "" {
+			t.Errorf("missing curated summary for %s", slug)
+			continue
+		}
+		if isNoisyDocSummary(s) || strings.Contains(s, "docs.svc.plus") || strings.Contains(s, "|") {
+			t.Errorf("curated summary for %s is noisy: %q", slug, s)
+		}
+	}
+	for _, noisy := range []string{
+		"Console is the bilingual canonical layer for service docs.",
+		"Console 是服务文档的双语规范层。",
+		"说明 docs.svc.plus 如何读取 knowledge/docs。",
+		"| 阶段 | 域名 | 说明 |",
+		"阶段 | 域名 | 说明 | 备注",
+	} {
+		if !isNoisyDocSummary(noisy) {
+			t.Errorf("expected noisy summary %q detected", noisy)
+		}
+	}
+	for _, clean := range []string{"", "PostgreSQL 托管数据服务：部署与迁移。", "A | B 对比"} {
+		if isNoisyDocSummary(clean) {
+			t.Errorf("expected clean summary %q kept", clean)
+		}
+	}
+}
+
+func TestSyncKnowledgeDocsOverridesCollectionCardSummaries(t *testing.T) {
+	repo := t.TempDir()
+	out := filepath.Join(t.TempDir(), "docs-out")
+	writeTestFile(t, repo, "docs/website/company-homepage-and-product-verification-specification.md", "# 公司主页与产品核验规范\n\n| 阶段 | 域名 | 说明 |\n| --- | --- | --- |\n| 1 | example | x |\n")
+	writeTestFile(t, repo, "docs/core-concepts/overview.zh.md", "---\ntitle: 基础认知总览\ndescription: 解释 docs.svc.plus 文档信息架构与维护方式的核心概念。\n---\n\n# 基础认知总览\n\n正文。\n")
+	writeTestFile(t, repo, "docs/navigation.zh.yaml", "sections: []\n")
+	if _, err := syncKnowledgeDocs(repo, out, "https://xworktech.com"); err != nil {
+		t.Fatalf("syncKnowledgeDocs failed: %v", err)
+	}
+	for _, slug := range []string{"website", "core-concepts"} {
+		data, err := os.ReadFile(filepath.Join(out, "content", slug, "_index.zh.md"))
+		if err != nil {
+			t.Fatalf("missing %s index: %v", slug, err)
+		}
+		text := string(data)
+		if !strings.Contains(text, docsCollectionSummaries[slug]) {
+			t.Errorf("%s card should use curated summary, got:\n%s", slug, text)
+		}
+		front := strings.SplitN(strings.TrimPrefix(text, "---\n"), "\n---", 2)[0]
+		if strings.Contains(front, "docs.svc.plus") || strings.Contains(front, "| 阶段 |") {
+			t.Errorf("%s card leaked noisy summary:\n%s", slug, text)
+		}
+	}
+}
