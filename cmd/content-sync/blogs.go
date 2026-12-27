@@ -284,6 +284,14 @@ func isBlogDraftOrReserved(source map[string]any, title string) bool {
 			}
 		}
 	}
+	if raw, ok := source["status"]; ok && raw != nil {
+		if s, ok := raw.(string); ok {
+			switch strings.ToLower(strings.TrimSpace(s)) {
+			case "draft", "planning", "review-draft", "research", "fact-review", "outline":
+				return true
+			}
+		}
+	}
 	if strings.Contains(title, "预留案例") || strings.HasSuffix(strings.TrimSpace(title), "Reserved") {
 		return true
 	}

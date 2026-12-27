@@ -590,3 +590,17 @@ test("legacy reorganized /docs/* routes 301 redirect to canonical product and En
     assert.equal(res.headers.get("location"), expectedLocation, "unexpected target for " + fromPath);
   }
 });
+
+test("archived /blogs/* paths return 301 to canonical column or article", async () => {
+  const app = createApp();
+  const cases: Array<[string, string]> = [
+    ["/blogs/00-global/news/Cloud-Neutral-Radar_Data-AI_PostgreSQL/", "/blogs/00-global/"],
+    ["/blogs/03-observability/guance-data-ai/series-v3/index/?utm=1", "/blogs/03-observability/?utm=1"],
+    ["/docs/reference/ai-workspace-agent-memory-whitepaper-plan/", "/docs/xworkmate/ai-workspace-agent-memory-whitepaper-plan/"],
+  ];
+  for (const [fromPath, expectedLocation] of cases) {
+    const res = await app.request("https://xworktech.com" + fromPath, { method: "GET" });
+    assert.equal(res.status, 301, "expected 301 for " + fromPath);
+    assert.equal(res.headers.get("location"), expectedLocation, "unexpected target for " + fromPath);
+  }
+});

@@ -400,7 +400,14 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     return serveStaticFromPages(c);
   });
   app.on(["GET", "HEAD"], "/blogs", (c) => serveStaticFromPages(c));
-  app.on(["GET", "HEAD"], "/blogs/*", (c) => serveStaticFromPages(c));
+  app.on(["GET", "HEAD"], "/blogs/*", (c) => {
+    const reqUrl = new URL(c.req.url);
+    const legacyTarget = resolveLegacyDocRedirect(reqUrl.pathname);
+    if (legacyTarget) {
+      return redirect(legacyTarget + reqUrl.search, 301);
+    }
+    return serveStaticFromPages(c);
+  });
   app.on(["GET", "HEAD"], "/ebooks", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/ebooks/*", (c) => serveStaticFromPages(c));
 

@@ -222,3 +222,14 @@ func TestApisixRadarReadmeExcludedFromBlogs(t *testing.T) {
 		}
 	}
 }
+
+func TestBlogDraftStatusExcluded(t *testing.T) {
+	for _, st := range []string{"draft", "planning", "review-draft", "research", "fact-review", "outline"} {
+		if !isBlogDraftOrReserved(map[string]any{"status": st}, "Normal Title") {
+			t.Errorf("expected status %q to be excluded", st)
+		}
+	}
+	if isBlogDraftOrReserved(map[string]any{"status": "published"}, "Normal Title") {
+		t.Errorf("expected status published to be included")
+	}
+}
