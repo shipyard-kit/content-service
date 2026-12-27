@@ -356,6 +356,18 @@ export const LEGACY_DOC_REDIRECTS: Record<string, string> = {
   "/docs/reference/xworkmate-sre-closed-loop-step-by-step/": "/docs/xworkmate/xworkmate-sre-closed-loop-step-by-step/",
   "/docs/reference/xworkmate-sre-composable-plugin-architecture/": "/docs/xworkmate/xworkmate-sre-composable-plugin-architecture/",
   "/docs/reference/xworkmate-sre-vault-kv-and-roadmap/": "/docs/xworkmate/xworkmate-sre-vault-kv-and-roadmap/",
+  "/ebooks/_print/google-2026-70-tips/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/en/google-2026-70-tips/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-01/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-02/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-03/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-04/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-05/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-06/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-07/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-08/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
+  "/ebooks/google-2026-70-tips/ch-09/": "/docs/open-platform/solutions/google-2026-70-ai-tips-and-prompts/",
 };
 
 export function resolveLegacyDocRedirect(pathname: string): string | null {

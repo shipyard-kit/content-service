@@ -732,7 +732,7 @@ func escapeUnsafeRawHTMLOutsideCode(body []byte) []byte {
 // used as the /ebooks/en/ intro. Its heading is an <h2 class="h1"> so the page
 // keeps a single <h1> (the shelf masthead) with the same visual weight.
 const ebooksEnglishIntro = "<h2 class=\"h1\">XWorkTech Open-Source E-books</h2>\n" + `
-This section collects 15 open-source e-books, architecture whitepapers, and engineering handbooks that **XWorkTech (XWork Technologies LLC)** maintains around its **three core products and one open-source solution suite**. Every title supports online chapter reading and offline PDF downloads verified with SHA-256.
+This section collects 14 open-source e-books, architecture whitepapers, and engineering handbooks that **XWorkTech (XWork Technologies LLC)** maintains around its **three core products and one open-source solution suite**. Every title supports online chapter reading and offline PDF downloads verified with SHA-256.
 
 - **AI workspace and agent practice (XWorkmate)**: the Agent Skills engineering specification, illustrated AI Agent principles, the 9-grid multi-agent pipeline, and the AI-Native solo builder methodology.
 - **Platform engineering and cloud-neutral infrastructure (Open Platform · XConnect · XConnect Zero)**: illustrated IT history, illustrated platform engineering, data infrastructure, cloud-neutral SaaS architecture, DevOps IaC/GitOps solutions, and hands-on AI observability SaaS.
