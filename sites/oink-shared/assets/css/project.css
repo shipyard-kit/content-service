@@ -416,6 +416,32 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   color: #0f172a !important;
 }
 
+/* UX: avoid awkward mid-word wraps on ebooks home H1 (开源电子书与工程手 / 册). */
+.xworktech-ebooks-home-title {
+  overflow-wrap: normal;
+  word-break: keep-all;
+  line-break: strict;
+}
+
+/* UX: ebook detail sidebar book title — ellipsis on real OINK shell tree classes. */
+.td-shell-tree .td-sidebar-book-title,
+.td-shell-tree [data-td-book-title],
+.td-shell-sidebar .td-sidebar-book-title,
+.td-shell-sidebar [data-td-book-title] {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
+/* Prefer the custom label; hide a duplicate plain text sibling if a theme row ever emits both. */
+.td-shell-tree__link .td-sidebar-book-title + span,
+.td-shell-tree__link [data-td-book-title] + span {
+  display: none;
+}
+
 /* Right outline rail: replace the hamburger glyph with a labeled collapse control.
    The original buttons, data-td-shell-right-toggle hooks, and collapsed state stay unchanged. */
 .xw-toc-rail-btn {

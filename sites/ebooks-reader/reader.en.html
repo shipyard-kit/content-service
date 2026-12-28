@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-reader-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, follow">
+<meta name="color-scheme" content="light dark">
+<title>Immersive PDF Reader | XWorkTech E-books</title>
+<link rel="canonical" href="https://xworktech.com/ebooks/en/reader/">
+<link rel="icon" href="/ebooks/favicon.ico">
+<link rel="stylesheet" href="/ebooks/assets/reader/reader.css">
+<script type="module" src="/ebooks/assets/reader/reader.js"></script>
+</head>
+<body data-lang="en" data-shelf="/ebooks/en/">
+<div class="reader" id="reader">
+  <header class="toolbar" role="toolbar" aria-label="Reader toolbar">
+    <div class="tb-group tb-left">
+      <a class="tb-btn" id="back-shelf" href="/ebooks/en/" title="Back to shelf">← <span class="lbl">Shelf</span></a>
+      <button class="tb-btn" id="toggle-outline" type="button" aria-pressed="false" aria-controls="outline" title="Contents / outline">☰ <span class="lbl">Contents</span></button>
+      <h1 class="book-title" id="book-title">Immersive PDF Reader</h1>
+      <span class="book-version" id="book-version"></span>
+    </div>
+    <div class="tb-group tb-center">
+      <button class="tb-btn icon" id="prev-page" type="button" title="Previous page (←)" aria-label="Previous page">‹</button>
+      <label class="page-jump"><span class="sr-only">Page</span><input id="page-input" type="number" min="1" value="1" inputmode="numeric" aria-label="Page number"></label>
+      <span class="page-total" id="page-total">/ –</span>
+      <button class="tb-btn icon" id="next-page" type="button" title="Next page (→)" aria-label="Next page">›</button>
+    </div>
+    <div class="tb-group tb-right">
+      <button class="tb-btn icon" id="zoom-out" type="button" title="Zoom out (-)" aria-label="Zoom out">−</button>
+      <span class="zoom-level" id="zoom-level">100%</span>
+      <button class="tb-btn icon" id="zoom-in" type="button" title="Zoom in (+)" aria-label="Zoom in">+</button>
+      <button class="tb-btn" id="fit-width" type="button" title="Fit width" aria-pressed="true"><span class="lbl">Fit width</span><span class="lbl-short">↔</span></button>
+      <button class="tb-btn" id="fit-page" type="button" title="Fit page" aria-pressed="false"><span class="lbl">Fit page</span><span class="lbl-short">⛶</span></button>
+      <button class="tb-btn" id="theme-toggle" type="button" title="Theme: light / dark / sepia">☀ <span class="lbl" id="theme-label">Light</span></button>
+      <button class="tb-btn icon" id="fullscreen" type="button" title="Fullscreen (f)" aria-label="Fullscreen">⛶</button>
+      <a class="tb-btn" id="download-pdf" href="#" download title="Download PDF">↓ <span class="lbl">Download PDF</span></a>
+      <a class="tb-btn" id="web-chapters" href="/ebooks/" title="Switch to web chapters"><span class="lbl">Web chapters</span><span class="lbl-short">Web</span></a>
+    </div>
+  </header>
+
+  <div class="stage">
+    <aside class="outline" id="outline" aria-label="Contents" hidden>
+      <div class="outline-head"><strong>Contents</strong><button class="tb-btn icon" id="close-outline" type="button" aria-label="Close contents">×</button></div>
+      <nav id="outline-list" class="outline-list"></nav>
+    </aside>
+    <main class="viewport" id="viewport" tabindex="0" aria-label="PDF page">
+      <div class="page-wrap" id="page-wrap"><canvas id="pdf-canvas"></canvas></div>
+      <iframe class="native-frame" id="native-frame" title="Native PDF viewer" hidden></iframe>
+    </main>
+  </div>
+
+  <div class="loading" id="loading" role="status" aria-live="polite">
+    <div class="loading-card">
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="loading-text">Loading PDF…</p>
+      <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
+      <p class="loading-detail" id="loading-detail"></p>
+    </div>
+  </div>
+
+  <div class="message" id="message" role="alert" hidden>
+    <div class="message-card">
+      <h2 id="message-title"></h2>
+      <p id="message-body"></p>
+      <p class="message-actions">
+        <a class="tb-btn" id="message-download" href="#" download>Download PDF</a>
+        <a class="tb-btn" id="message-chapters" href="/ebooks/">Web chapters</a>
+        <a class="tb-btn" href="/ebooks/en/">Back to shelf</a>
+      </p>
+    </div>
+  </div>
+</div>
+<noscript><p style="padding:1rem">The immersive PDF reader requires JavaScript. <a href="/ebooks/en/">Back to the e-book shelf</a></p></noscript>
+</body>
+</html>

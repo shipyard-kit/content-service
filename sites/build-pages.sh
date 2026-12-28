@@ -33,6 +33,11 @@ stage_shared() {
   if [[ -f "$sites_dir/oink-shared/go.sum" ]]; then
     cp "$sites_dir/oink-shared/go.sum" "$target/go.sum"
   fi
+  # i18n overrides (e.g. tags title) are not inside assets/data/layouts.
+  if [[ -d "$sites_dir/oink-shared/i18n" ]]; then
+    mkdir -p "$target/i18n"
+    cp -R "$sites_dir/oink-shared/i18n/." "$target/i18n/"
+  fi
 }
 
 stage_shared "$staging/site-docs"
@@ -45,6 +50,10 @@ cp "$sites_dir/oink-shared/assets/css/project.css" "$staging/site-blogs/assets/c
 cp "$sites_dir/oink-shared/layouts/_partials/hooks/head-end.html" "$staging/site-blogs/layouts/_partials/hooks/head-end.html"
 cp "$sites_dir/oink-shared/layouts/_partials/navbar-entry-link.html" "$staging/site-blogs/layouts/_partials/navbar-entry-link.html"
 cp -R "$sites_dir/oink-shared/data/footer" "$staging/site-blogs/data/"
+if [[ -d "$sites_dir/blogs-oink/i18n" ]]; then
+  mkdir -p "$staging/site-blogs/i18n"
+  cp -R "$sites_dir/blogs-oink/i18n/." "$staging/site-blogs/i18n/"
+fi
 
 stage_shared "$staging/site-ebooks"
 cp "$sites_dir/ebooks-oink/hugo.yaml" "$staging/site-ebooks/hugo.yaml"
@@ -128,6 +137,10 @@ if [[ "$selection" == all ]]; then
   selection=topics
 fi
 build_hugo "$staging/site-blogs" "$staging/pages/blogs" "HUGO_PARAMS_BLOGINDEXTEMPLATE=$selection"
+
+# Publish e-book PDFs (/ebooks/pdf/<slug>.pdf + manifest.json), the immersive PDF reader
+# (/ebooks/reader/, /ebooks/en/reader/) and vendored pdf.js (/ebooks/assets/pdfjs/).
+python3 "$sites_dir/ebooks_pdf.py" "$knowledge" "$staging/pages"
 
 # Generate root CF Pages _headers, _redirects, redirects.nginx.conf, and manifest.json
 python3 "$sites_dir/verify.py" "$staging/pages" "$staging/generated/report.json" "$selection" --write-meta

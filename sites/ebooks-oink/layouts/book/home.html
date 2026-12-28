@@ -4,13 +4,11 @@
 <main class="xworktech-ebooks-shelf">
   <header class="xworktech-blog-masthead">
     <div>
-      <h1>{{ .Title }}</h1>
+      <h1 class="xworktech-ebooks-home-title">{{ .Title }}</h1>
       {{ with .Description }}<p>{{ . }}</p>{{ end }}
       {{ if $catalog }}
         <div class="xworktech-ebooks-meta">
           {{ with $catalog.release.version }}<span class="xworktech-ebooks-badge">Release {{ . }}</span>{{ end }}
-          {{ with $catalog.source.repository }}<span>Source: <code>{{ . }}</code></span>{{ end }}
-          {{ with $catalog.source.commit }}<span>Commit: <code>{{ substr . 0 12 }}</code></span>{{ end }}
         </div>
       {{ end }}
     </div>
@@ -53,7 +51,7 @@
           <article class="xworktech-ebook-card{{ if $lightURL }} xworktech-ebook-card--tiled{{ end }}">
             {{ if $lightURL }}
               {{- $coverHref := "" -}}
-              {{- if $bookPage }}{{ $coverHref = $bookPage.RelPermalink }}{{ end -}}
+              {{- if $bookPage }}{{ $coverHref = $bookPage.RelPermalink }}{{ else if $isEN }}{{ $coverHref = printf "/ebooks/%s/" $slug }}{{ end -}}
               {{ if $coverHref }}<a class="xworktech-ebook-cover" href="{{ $coverHref }}" tabindex="-1" aria-hidden="true">{{ else }}<span class="xworktech-ebook-cover">{{ end }}
                 <img class="xworktech-ebook-cover-light" src="{{ $lightURL }}" alt="{{ .title }}{{ if $isEN }} cover{{ else }} 封面{{ end }}" width="480" height="640" loading="lazy" decoding="async">
                 {{ with $darkURL }}<img class="xworktech-ebook-cover-dark" src="{{ . }}" alt="" width="480" height="640" loading="lazy" decoding="async">{{ end }}
@@ -65,6 +63,8 @@
                 <h3>
                   {{ if $bookPage }}
                     <a href="{{ $bookPage.RelPermalink }}">{{ .title }}</a>
+                  {{ else if $isEN }}
+                    <a href="/ebooks/{{ $slug }}/">{{ .title }}</a>
                   {{ else }}
                     {{ .title }}
                   {{ end }}
@@ -73,8 +73,11 @@
                 {{ with .sha256 }}<p class="xworktech-ebook-sha" title="{{ . }}">SHA-256: {{ substr . 0 16 }}…</p>{{ end }}
               </div>
               <div class="xworktech-ebook-actions">
-                {{ if $bookPage }}
-                  <a class="xworktech-ebook-btn xworktech-ebook-btn--primary" href="{{ $bookPage.RelPermalink }}">{{ if $isEN }}Read Online{{ else }}在线阅读{{ end }}</a>
+                {{- /* "在线阅读" / "Read Online" opens the immersive PDF reader; covers and titles keep linking to the web chapter pages. */ -}}
+                {{ if $isEN }}
+                  <a class="xworktech-ebook-btn xworktech-ebook-btn--primary" href="/ebooks/en/reader/?book={{ $slug | urlquery }}">Read Online</a>
+                {{ else if $bookPage }}
+                  <a class="xworktech-ebook-btn xworktech-ebook-btn--primary" href="/ebooks/reader/?book={{ $slug | urlquery }}">在线阅读</a>
                 {{ end }}
                 {{ with .download }}
                   <a class="xworktech-ebook-btn" href="{{ . }}" rel="noopener noreferrer">Download ZIP</a>

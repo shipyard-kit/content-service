@@ -50,6 +50,13 @@ rendered, so read that instead of re-deriving it from the output-format lists. *
     {{- else -}}
       {{ .Site.Title -}}
     {{- end -}}
+  {{ else if and (eq .Site.Language.Lang "zh") (or (eq .Kind "taxonomy") (eq .Kind "term")) -}}
+    {{- /* taxonomy-or-term title: force Chinese for Tags */ -}}
+    {{- $taxTitle := .Title -}}
+    {{- if or (eq .Title "Tags") (eq .Data.Singular "tag") (eq .Data.Plural "tags") -}}
+      {{- $taxTitle = T "ui_tags_title" | default "标签" -}}
+    {{- end -}}
+    {{ $taxTitle }} | {{ .Site.Title -}}
   {{ else -}}
     {{ with .Title }}{{ . }} | {{ end -}}
     {{ .Site.Title -}}

@@ -1,12 +1,17 @@
 import { Hono, type Context } from "hono";
 import { resolveLegacyDocRedirect } from "./redirects.ts";
 import { buildMcpServerCard, getMcpMode, handleMcpRequest, mcpCorsHeaders } from "./mcp.ts";
+import { handleEbookPdf, matchEbookPdfPath, type EbookPdfBucket } from "./ebook-pdf.ts";
 
 export interface ContentEdgeEnv {
   CONTENT_PAGES_ORIGIN?: string;
   CANONICAL_ORIGIN?: string;
   MCP_ORIGIN_URL?: string;
   MCP_ORIGIN_TIMEOUT_MS?: string;
+  /** Optional R2 bucket holding e-book PDFs at ebooks/pdf/<slug>.pdf or <slug>.pdf. */
+  EBOOKS_PDF_BUCKET?: EbookPdfBucket;
+  /** Optional public R2 (or S3-compatible) base URL holding e-book PDFs. */
+  EBOOKS_PDF_R2_BASE_URL?: string;
 }
 
 export interface ContentEdgeDeps {
@@ -26,7 +31,7 @@ const AGENT_DISCOVERY_LINK = [
   '</.well-known/mcp/server-card.json>; rel="mcp-server"',
 ].join(", ");
 
-const STATIC_ASSET = /\.(?:css|m?js|json|xml|rss|txt|md|svg|avif|gif|png|jpe?g|webp|ico|woff2?|ttf|otf|map|wasm|pdf|mp[34]|webm|ogg)$/i;
+const STATIC_ASSET = /\.(?:css|m?js|json|xml|rss|txt|md|svg|avif|gif|png|jpe?g|webp|ico|woff2?|ttf|otf|map|wasm|bcmap|pdf|mp[34]|webm|ogg)$/i;
 const FINGERPRINT = /\.[a-f0-9]{16,}\.[a-z0-9]+$/i;
 const FINGERPRINT_CACHE_CONTROL = "public, max-age=86400, s-maxage=86400";
 
@@ -450,6 +455,16 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     return serveStaticFromPages(c);
   });
   app.on(["GET", "HEAD"], "/ebooks", (c) => serveStaticFromPages(c));
+  // E-book PDFs: R2 (Range/206) -> Pages static -> Release ZIP streaming fallback.
+  app.on(["GET", "HEAD"], "/ebooks/pdf/:file", async (c, next) => {
+    const reqUrl = new URL(c.req.url);
+    const slug = matchEbookPdfPath(reqUrl.pathname);
+    if (!slug) {
+      return next();
+    }
+    return handleEbookPdf(c.req.raw, c.env, slug, { fetchFn });
+  });
+
   app.on(["GET", "HEAD"], "/ebooks/*", (c) => {
     const reqUrl = new URL(c.req.url);
     const legacyTarget = resolveLegacyDocRedirect(reqUrl.pathname);
