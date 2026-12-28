@@ -442,3 +442,82 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   display: none;
 }
 
+/* Right outline rail: replace the hamburger glyph with a labeled collapse control.
+   The original buttons, data-td-shell-right-toggle hooks, and collapsed state stay unchanged. */
+.xw-toc-rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 1.7rem;
+  padding: 0.15rem 0.5rem 0.15rem 0.4rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.td-shell-aside-group__rail-toggle.xw-toc-rail-btn {
+  margin-inline: 2px 6px;
+  padding-block: 0.15rem;
+  padding-inline: 0.4rem 0.5rem;
+}
+
+.xw-toc-rail-btn__icon {
+  display: block;
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+}
+
+.xw-toc-rail-btn__label {
+  display: inline-block;
+}
+
+.xw-toc-rail-btn:hover,
+.xw-toc-rail-btn:focus-visible {
+  background: var(--td-shell-accent, rgba(0, 88, 189, 0.08));
+  border-color: color-mix(in srgb, var(--bs-body-color) 28%, var(--bs-border-color));
+  color: var(--bs-body-color);
+}
+
+.xw-toc-rail-btn:focus-visible {
+  outline: 2px solid var(--bs-primary, #0058bd);
+  outline-offset: 2px;
+}
+
+[data-bs-theme="dark"] .xw-toc-rail-btn {
+  background: transparent;
+  border-color: var(--bs-border-color);
+  color: var(--bs-body-color);
+}
+
+[data-bs-theme="dark"] .xw-toc-rail-btn:hover,
+[data-bs-theme="dark"] .xw-toc-rail-btn:focus-visible {
+  background: var(--td-shell-accent, rgba(165, 201, 255, 0.12));
+}
+
+/* Floating restore control keeps the theme pill, and adds the same labeled affordance. */
+.td-shell-toc-float .xw-toc-rail-btn--float {
+  border-color: transparent;
+  background: transparent;
+  min-height: 1.85rem;
+  padding: 0.2rem 0.55rem;
+}
+
+.td-shell-toc-float:hover,
+.td-shell-toc-float:focus-within {
+  border-color: color-mix(in srgb, var(--bs-body-color) 28%, var(--bs-border-color));
+  background: var(--td-shell-accent, rgba(0, 88, 189, 0.08));
+}
+
+/* The rail toggle is already hidden after the outline moves into the narrow-screen drawer. */
+.td-shell-sidebar__aside .xw-toc-rail-btn {
+  display: none;
+}
