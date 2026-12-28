@@ -122,18 +122,22 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 		} else if w, ok := colWeights[col.Slug]; ok {
 			colWeight = w
 		}
+		colDesc := cleanPublicSummary(col.Description)
+		if colDesc == "" || isNoisyDocSummary(colDesc) || isNoisyDocSummary(col.Description) {
+			colDesc = ""
+		}
 		colMeta := map[string]any{
 			"type":        "docs",
 			"title":       col.Title,
-			"description": col.Description,
+			"description": colDesc,
 			"weight":      colWeight,
 			"url":         "/" + col.Slug + "/",
 		}
 		colBody := []byte(col.Description + "\n")
 		if hasDefault {
 			colMeta["title"] = defaultPage.Version.Title
-			if strings.TrimSpace(defaultPage.Version.Description) != "" {
-				colMeta["description"] = defaultPage.Version.Description
+			if d := cleanPublicSummary(defaultPage.Version.Description); d != "" && !isNoisyDocSummary(d) && !isNoisyDocSummary(defaultPage.Version.Description) {
+				colMeta["description"] = d
 			}
 			colBody = prepareDocBody(docsRoot, repo, out, defaultPage.Version, &report, assetMap)
 			report.Collection["/docs/"+col.Slug] = defaultPage.Version.Title
@@ -190,10 +194,14 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			}
 
 			docURL := "/" + col.Slug + "/" + preferred.Slug + "/"
+			docDesc := cleanPublicSummary(preferred.Description)
+			if docDesc == "" || isNoisyDocSummary(docDesc) || isNoisyDocSummary(preferred.Description) {
+				docDesc = ""
+			}
 			meta := map[string]any{
 				"type":        "docs",
 				"title":       docTitle,
-				"description": preferred.Description,
+				"description": docDesc,
 				"weight":      weight,
 				"date":        dateVal,
 				"tags":        preferred.Tags,

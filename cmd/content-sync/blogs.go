@@ -180,6 +180,9 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 		}
 		body := rewriteLinks(post.body, resolve)
 		images = preferSpecificBlogImages(images, body)
+		for i := range images {
+			images[i] = blogImagePublicURL(images[i], "")
+		}
 		if len(images) > 0 {
 			post.meta["images"] = images
 		} else {
@@ -605,6 +608,27 @@ func writeIndexes(out, lang string, columnLanguages map[string]map[string]int) e
 			}
 		}
 		if err := writeMarkdown(out, name, meta, []byte(description)); err != nil {
+			return err
+		}
+	}
+	if lang == "zh" {
+		tagsMeta := map[string]any{
+			"title":       "标签",
+			"linkTitle":   "标签",
+			"description": "按标签浏览 XWorkTech 工程博客文章。",
+			"type":        "blog",
+		}
+		if err := writeMarkdown(out, "content/tags/_index.zh.md", tagsMeta, []byte("按标签浏览文章。\n")); err != nil {
+			return err
+		}
+	} else if lang == "en" {
+		tagsMeta := map[string]any{
+			"title":       "Tags",
+			"linkTitle":   "Tags",
+			"description": "Browse XWorkTech engineering blog posts by tag.",
+			"type":        "blog",
+		}
+		if err := writeMarkdown(out, "content/tags/_index.en.md", tagsMeta, []byte("Browse posts by tag.\n")); err != nil {
 			return err
 		}
 	}

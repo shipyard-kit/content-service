@@ -39,6 +39,9 @@ func cleanPublicSummary(s string) string {
 
 func preferSpecificBlogImages(images []string, body []byte) []string {
 	if len(images) == 0 {
+		if first := firstMarkdownImage(body); first != "" && !strings.Contains(first, "cover-column.") {
+			return []string{first}
+		}
 		return images
 	}
 	specific := make([]string, 0, len(images))

@@ -33,6 +33,11 @@ stage_shared() {
   if [[ -f "$sites_dir/oink-shared/go.sum" ]]; then
     cp "$sites_dir/oink-shared/go.sum" "$target/go.sum"
   fi
+  # i18n overrides (e.g. tags title) are not inside assets/data/layouts.
+  if [[ -d "$sites_dir/oink-shared/i18n" ]]; then
+    mkdir -p "$target/i18n"
+    cp -R "$sites_dir/oink-shared/i18n/." "$target/i18n/"
+  fi
 }
 
 stage_shared "$staging/site-docs"
@@ -45,6 +50,10 @@ cp "$sites_dir/oink-shared/assets/css/project.css" "$staging/site-blogs/assets/c
 cp "$sites_dir/oink-shared/layouts/_partials/hooks/head-end.html" "$staging/site-blogs/layouts/_partials/hooks/head-end.html"
 cp "$sites_dir/oink-shared/layouts/_partials/navbar-entry-link.html" "$staging/site-blogs/layouts/_partials/navbar-entry-link.html"
 cp -R "$sites_dir/oink-shared/data/footer" "$staging/site-blogs/data/"
+if [[ -d "$sites_dir/blogs-oink/i18n" ]]; then
+  mkdir -p "$staging/site-blogs/i18n"
+  cp -R "$sites_dir/blogs-oink/i18n/." "$staging/site-blogs/i18n/"
+fi
 
 stage_shared "$staging/site-ebooks"
 cp "$sites_dir/ebooks-oink/hugo.yaml" "$staging/site-ebooks/hugo.yaml"
