@@ -178,12 +178,17 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 				images = append(images, blogImagePublicURL(resolved, ""))
 			}
 		}
+		body := rewriteLinks(post.body, resolve)
+		images = preferSpecificBlogImages(images, body)
+		for i := range images {
+			images[i] = blogImagePublicURL(images[i], "")
+		}
 		if len(images) > 0 {
 			post.meta["images"] = images
 		} else {
 			delete(post.meta, "images")
 		}
-		body := rewriteLinks(post.body, resolve)
+		body = stripLeadingDuplicateCoverImage(body, images)
 		sourceLabel := (localized{"查看原文", "View source"}).forLang(post.lang)
 		body = fmt.Appendf(body, "\n\n---\n\n[%s](%s)\n", sourceLabel, sourceURL)
 		// Prefix the filename so Hugo never treats an original index.md as a leaf bundle.
@@ -359,6 +364,13 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 		if description == "" {
 			description = authored
 		}
+		description = cleanPublicSummary(description)
+		if description == "" || isBoilerplateSummary(description) || isNoisyDocSummary(description) {
+			_, description = markdownMetadata(body)
+			description = cleanPublicSummary(description)
+		}
+	} else {
+		description = cleanPublicSummary(description)
 	}
 	if lang == "" {
 		if authored, ok := source["lang"].(string); ok && (authored == "zh" || authored == "en") {
@@ -485,7 +497,7 @@ func isVagueBlogTitle(title string) bool {
 
 func isBoilerplateSummary(p string) bool {
 	trimmed := strings.TrimSpace(p)
-	for _, prefix := range []string{"记录日期：", "统一入口：", "统一流程：", "本任务是复盘", "本任务为复盘", "最后更新：", "更新日期：", "核验日期："} {
+	for _, prefix := range []string{"记录日期：", "记录日期:", "统一入口：", "统一流程：", "本任务是复盘", "本任务为复盘", "最后更新：", "更新日期：", "核验日期：", "title:", "description:"} {
 		if strings.HasPrefix(trimmed, prefix) {
 			return true
 		}
@@ -596,6 +608,27 @@ func writeIndexes(out, lang string, columnLanguages map[string]map[string]int) e
 			}
 		}
 		if err := writeMarkdown(out, name, meta, []byte(description)); err != nil {
+			return err
+		}
+	}
+	if lang == "zh" {
+		tagsMeta := map[string]any{
+			"title":       "标签",
+			"linkTitle":   "标签",
+			"description": "按标签浏览 XWorkTech 工程博客文章。",
+			"type":        "blog",
+		}
+		if err := writeMarkdown(out, "content/tags/_index.zh.md", tagsMeta, []byte("按标签浏览文章。\n")); err != nil {
+			return err
+		}
+	} else if lang == "en" {
+		tagsMeta := map[string]any{
+			"title":       "Tags",
+			"linkTitle":   "Tags",
+			"description": "Browse XWorkTech engineering blog posts by tag.",
+			"type":        "blog",
+		}
+		if err := writeMarkdown(out, "content/tags/_index.en.md", tagsMeta, []byte("Browse posts by tag.\n")); err != nil {
 			return err
 		}
 	}
