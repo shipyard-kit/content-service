@@ -548,7 +548,7 @@ func splitManuscriptChapters(body []byte, srcDir, fallbackTitle string) []chapte
 	for i, part := range parts {
 		title := part.title
 		if title == "" {
-			title = fmt.Sprintf("%s · %d", fallbackTitle, i+1)
+			title = fmt.Sprintf("第 %d 章", i+1)
 		}
 		out = append(out, chapterEntry{
 			Slug:   fmt.Sprintf("ch-%02d", i+1),
