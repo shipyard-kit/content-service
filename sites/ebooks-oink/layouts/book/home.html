@@ -4,14 +4,11 @@
 <main class="xworktech-ebooks-shelf">
   <header class="xworktech-blog-masthead">
     <div>
-      <h1>{{ .Title }}</h1>
+      <h1 class="xworktech-ebooks-home-title">{{ .Title }}</h1>
       {{ with .Description }}<p>{{ . }}</p>{{ end }}
       {{ if $catalog }}
         <div class="xworktech-ebooks-meta">
-          {{ with $catalog.release.version }}<span class="xworktech-ebooks-badge">Release {{ . }}</span>{{ end }}
-          {{ with $catalog.source.repository }}<span>Source: <code>{{ . }}</code></span>{{ end }}
-          {{ with $catalog.source.commit }}<span>Commit: <code>{{ substr . 0 12 }}</code></span>{{ end }}
-        </div>
+          {{ with $catalog.release.version }}<span class="xworktech-ebooks-badge">Release {{ . }}</span>{{ end }}        </div>
       {{ end }}
     </div>
   </header>

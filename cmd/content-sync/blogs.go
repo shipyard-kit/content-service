@@ -178,12 +178,14 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 				images = append(images, blogImagePublicURL(resolved, ""))
 			}
 		}
+		body := rewriteLinks(post.body, resolve)
+		images = preferSpecificBlogImages(images, body)
 		if len(images) > 0 {
 			post.meta["images"] = images
 		} else {
 			delete(post.meta, "images")
 		}
-		body := rewriteLinks(post.body, resolve)
+		body = stripLeadingDuplicateCoverImage(body, images)
 		sourceLabel := (localized{"查看原文", "View source"}).forLang(post.lang)
 		body = fmt.Appendf(body, "\n\n---\n\n[%s](%s)\n", sourceLabel, sourceURL)
 		// Prefix the filename so Hugo never treats an original index.md as a leaf bundle.
@@ -359,6 +361,13 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 		if description == "" {
 			description = authored
 		}
+		description = cleanPublicSummary(description)
+		if description == "" || isBoilerplateSummary(description) || isNoisyDocSummary(description) {
+			_, description = markdownMetadata(body)
+			description = cleanPublicSummary(description)
+		}
+	} else {
+		description = cleanPublicSummary(description)
 	}
 	if lang == "" {
 		if authored, ok := source["lang"].(string); ok && (authored == "zh" || authored == "en") {
@@ -485,7 +494,7 @@ func isVagueBlogTitle(title string) bool {
 
 func isBoilerplateSummary(p string) bool {
 	trimmed := strings.TrimSpace(p)
-	for _, prefix := range []string{"记录日期：", "统一入口：", "统一流程：", "本任务是复盘", "本任务为复盘", "最后更新：", "更新日期：", "核验日期："} {
+	for _, prefix := range []string{"记录日期：", "记录日期:", "统一入口：", "统一流程：", "本任务是复盘", "本任务为复盘", "最后更新：", "更新日期：", "核验日期：", "title:", "description:"} {
 		if strings.HasPrefix(trimmed, prefix) {
 			return true
 		}

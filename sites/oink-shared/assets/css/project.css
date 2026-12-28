@@ -415,3 +415,20 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
 [data-bs-theme="dark"] .xworktech-ebook-btn--primary {
   color: #0f172a !important;
 }
+
+/* UX: avoid awkward mid-word wraps on ebooks home H1 (开源电子书与工程手 / 册). */
+.xworktech-ebooks-home-title {
+  overflow-wrap: normal;
+  word-break: keep-all;
+  line-break: strict;
+}
+
+/* UX: ebook detail sidebar book title — single line ellipsis, no duplicated truncated label. */
+.td-sidebar .td-sidebar-book-title,
+.td-sidebar [data-td-book-title] {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+

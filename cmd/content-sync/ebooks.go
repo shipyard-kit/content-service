@@ -170,6 +170,7 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 			}
 		}
 		rootBody = appendBookDownloadBox(rootBody, book)
+		rootBody = normalizeColonFences(rootBody)
 		rootBody = rewriteBookAssets(rootBody, book.Slug, bookDir, out, &report)
 		rootBody = stripDuplicateH1(rootBody, book.Title)
 		// Book README bodies may carry their own H1 (leading but different from the
@@ -217,7 +218,8 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 
 		chapters := extractBookChapters(bookDir, book.Title)
 		for _, ch := range chapters {
-			chBody := rewriteBookAssets(ch.Body, book.Slug, ch.SrcDir, out, &report)
+			chBody := normalizeColonFences(ch.Body)
+			chBody = rewriteBookAssets(chBody, book.Slug, ch.SrcDir, out, &report)
 			chBody = stripDuplicateH1(chBody, ch.Title)
 			chBody = escapeHugoShortcodes(chBody)
 			chBody = escapeUnsafeRawHTMLOutsideCode(chBody)

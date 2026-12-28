@@ -53,6 +53,15 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 		}
 		report.Assets += count
 	}
+	// Also publish repo-level assets/ (AI collaboration guide, global-mesh covers, etc.).
+	repoAssets := filepath.Join(repo, "assets")
+	if info, err := os.Stat(repoAssets); err == nil && info.IsDir() {
+		count, err := copyStaticTree(repoAssets, filepath.Join(out, "static", "repo-assets"), 5*1024*1024)
+		if err != nil {
+			return report, err
+		}
+		report.Assets += count
+	}
 
 	navWeights := buildNavWeights(snapshot.DocsNavigationByLang)
 	colWeights := buildCollectionNavWeights(snapshot.DocsNavigationByLang)
@@ -227,7 +236,10 @@ func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *
 			return "#"
 		}
 		if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") ||
-			strings.HasPrefix(dest, "mailto:") || strings.HasPrefix(dest, "#") || strings.HasPrefix(dest, "/") {
+			strings.HasPrefix(dest, "mailto:") || strings.HasPrefix(dest, "#") {
+			return dest
+		}
+		if strings.HasPrefix(dest, "/") && !strings.HasPrefix(dest, "/assets/") {
 			return dest
 		}
 		u, err := url.Parse(dest)
@@ -240,10 +252,13 @@ func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *
 		}
 		if isWebImageExt(ext) {
 			candidate := filepath.Clean(filepath.Join(filepath.Dir(srcAbs), filepath.FromSlash(u.Path)))
+			if strings.HasPrefix(dest, "/assets/") {
+				candidate = filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(dest, "/")))
+			}
+			if mapped, ok := assetMap[candidate]; ok {
+				return mapped
+			}
 			if rel, err := filepath.Rel(docsRoot, candidate); err == nil && !strings.HasPrefix(rel, "..") {
-				if mapped, ok := assetMap[candidate]; ok {
-					return mapped
-				}
 				if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() && info.Size() <= 5*1024*1024 {
 					destRel := path.Join("doc-assets", filepath.ToSlash(rel))
 					if data, readErr := os.ReadFile(candidate); readErr == nil {
@@ -252,6 +267,22 @@ func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *
 							assetMap[candidate] = publicURL
 							report.Assets++
 							return publicURL
+						}
+					}
+				}
+			}
+			if rel, err := filepath.Rel(repo, candidate); err == nil && !strings.HasPrefix(rel, "..") {
+				relSlash := filepath.ToSlash(rel)
+				if strings.HasPrefix(relSlash, "assets/") {
+					if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() && info.Size() <= 5*1024*1024 {
+						destRel := path.Join("repo-assets", strings.TrimPrefix(relSlash, "assets/"))
+						if data, readErr := os.ReadFile(candidate); readErr == nil {
+							if writeErr := writeFile(out, path.Join("static", destRel), data); writeErr == nil {
+								publicURL := "/docs" + escapedPath(destRel)
+								assetMap[candidate] = publicURL
+								report.Assets++
+								return publicURL
+							}
 						}
 					}
 				}
@@ -519,10 +550,16 @@ func isNoisyDocSummary(desc string) bool {
 	if strings.Contains(d, "bilingual canonical layer") || strings.Contains(d, "双语规范层") {
 		return true
 	}
-	if strings.Contains(d, "docs.svc.plus") {
+	if strings.Contains(d, "docs.svc.plus") || strings.Contains(d, "svc.plus") {
+		return true
+	}
+	if strings.Contains(d, "![") || strings.Contains(d, "/LICENSE") || strings.Contains(strings.ToLower(d), "license-mitnc") {
 		return true
 	}
 	if strings.HasPrefix(d, "|") || strings.Count(d, "|") >= 3 {
+		return true
+	}
+	if strings.Contains(d, "**多环境") || strings.HasPrefix(d, "**") {
 		return true
 	}
 	return false
