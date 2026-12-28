@@ -173,6 +173,46 @@ def verify_ebooks(root: Path, ebooks_report: dict):
     )
 
 
+def verify_ebook_pdfs(root: Path, ebooks_report: dict):
+    """Immersive PDF reader assets, PDF manifest and shelf links."""
+    ebooks = root / "ebooks"
+    manifest_file = require(ebooks / "pdf" / "manifest.json")
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    books = manifest.get("books") or []
+    if len(books) != ebooks_report.get("bookCount", len(books)):
+        raise SystemExit(f"ebooks/pdf/manifest.json lists {len(books)} books, expected {ebooks_report.get('bookCount')}")
+    static = 0
+    for book in books:
+        slug = book["slug"]
+        if book.get("pdf") != f"/ebooks/pdf/{slug}.pdf":
+            raise SystemExit(f"Unexpected PDF URL for {slug}: {book.get('pdf')}")
+        pdf = ebooks / "pdf" / f"{slug}.pdf"
+        if book.get("static"):
+            require(pdf)
+            if pdf.read_bytes()[:5] != b"%PDF-":
+                raise SystemExit(f"{pdf} is not a PDF")
+            static += 1
+        elif pdf.exists():
+            raise SystemExit(f"{pdf} exceeds the static limit but was published as a Pages asset")
+        require(ebooks / slug / "index.html")
+    for rel in ("reader/index.html", "en/reader/index.html", "assets/reader/reader.js", "assets/reader/reader.css",
+                "assets/pdfjs/pdf.min.mjs", "assets/pdfjs/pdf.worker.min.mjs"):
+        require(ebooks / rel)
+
+    def actions(html: str) -> list[str]:
+        return re.findall(r'<div class="?xworktech-ebook-actions"?>(.*?)</div>', html, flags=re.S)
+
+    zh = actions((ebooks / "index.html").read_text(encoding="utf-8"))
+    en = actions((ebooks / "en" / "index.html").read_text(encoding="utf-8"))
+    for book in books:
+        slug = book["slug"]
+        if not any(f'href="/ebooks/reader/?book={slug}"' in block or f"href=/ebooks/reader/?book={slug}" in block for block in zh):
+            raise SystemExit(f"/ebooks/ card for {slug} does not link 在线阅读 to the PDF reader")
+        if not any(f'href="/ebooks/en/reader/?book={slug}"' in block or f"href=/ebooks/en/reader/?book={slug}" in block for block in en):
+            raise SystemExit(f"/ebooks/en/ card for {slug} does not link Read Online to the PDF reader")
+    print(f"Verified /ebooks/ PDF reader: {len(books)} books in manifest, {static} static PDFs, reader pages present")
+
+
 def verify_cf_quotas(root: Path):
     total_files = 0
     oversized = []
@@ -284,6 +324,7 @@ if __name__ == "__main__":
         verify_docs(args.bundle, data["docs"], args.baseline_docs_routes)
     if data.get("ebooks"):
         verify_ebooks(args.bundle, data["ebooks"])
+        verify_ebook_pdfs(args.bundle, data["ebooks"])
     verify_cf_quotas(args.bundle)
     fix_offline_search_indexes(args.bundle)
     normalize_sitemap_locs(args.bundle)
