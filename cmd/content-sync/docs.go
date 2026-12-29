@@ -343,11 +343,6 @@ func docPairKey(colSlug string, ver content.DocVersion) string {
 			rel = strings.TrimSuffix(rel, path.Ext(rel))
 			rel = strings.TrimSuffix(rel, ".zh")
 			rel = strings.TrimSuffix(rel, ".en")
-			rel = strings.TrimSuffix(rel, "/README")
-			rel = strings.TrimSuffix(rel, "/index")
-			if rel == "README" || rel == "index" || rel == "" {
-				return "overview"
-			}
 			return rel
 		}
 	}
