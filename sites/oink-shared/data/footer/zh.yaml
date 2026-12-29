@@ -7,7 +7,14 @@ columns:
       - { label: 文档, url: 'https://xworktech.com/docs/' }
       - { label: 博客, url: 'https://xworktech.com/blogs/' }
       - { label: 电子书, url: 'https://xworktech.com/ebooks/' }
+  - title: 产品与开源
+    links:
+      - { label: XWorkmate, url: 'https://xworktech.com/products/xworkmate/' }
+      - { label: XConnect, url: 'https://xworktech.com/products/xconnect/' }
+      - { label: XConnect Zero, url: 'https://xworktech.com/products/xconnect-zero/' }
+      - { label: Open Platform, url: 'https://xworktech.com/products/open-platform/' }
   - title: XWorkTech
     links:
       - { label: 首页, url: 'https://xworktech.com/' }
+      - { label: 下载中心, url: 'https://xworktech.com/download' }
       - { label: 控制台, url: 'https://console.svc.plus/panel' }

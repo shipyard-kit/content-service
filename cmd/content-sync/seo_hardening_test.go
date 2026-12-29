@@ -233,3 +233,75 @@ func TestBlogDraftStatusExcluded(t *testing.T) {
 		t.Errorf("expected status published to be included")
 	}
 }
+
+func TestEntityAndEcosystemMetadataPassthrough(t *testing.T) {
+	knowledge := t.TempDir()
+	blogsOut := filepath.Join(t.TempDir(), "blogs")
+	docsOut := filepath.Join(t.TempDir(), "docs")
+	ebooksOut := filepath.Join(t.TempDir(), "ebooks")
+
+	writeTestFile(t, knowledge, "LICENSE", "Apache-2.0\n")
+	writeTestFile(t, knowledge, "CN/content/00-global/products/xworkmate-note.md", "---\ntitle: XWorkmate 架构笔记\ndescription: 记录工作空间架构。\ndate: 2026-12-20\nupdated: 2026-12-29\nentity: xworkmate\ndoc_type: blog\nlang: zh\nstatus: published\n---\n\n# XWorkmate 架构笔记\n\n正文。\n")
+	writeTestFile(t, knowledge, "CN/docs/xconnect-zero/overview.md", "---\ntitle: XConnect Zero 总览\ndescription: 零信任覆盖网络文档。\nentity: xconnect-zero\ndoc_type: architecture\nlang: zh\nstatus: published\nupdated: 2026-12-29T00:00:00Z\n---\n\n# XConnect Zero 总览\n\n正文。\n")
+	writeTestFile(t, knowledge, "CN/ebooks/README.md", "# XWorkTech 开源电子书\n\n中文简介。\n")
+	writeTestFile(t, knowledge, "CN/ebooks/catalog.json", `{"schemaVersion":1,"books":[]}`)
+	initTestGitRepo(t, knowledge)
+
+	if _, err := syncKnowledgeBlogs(knowledge, blogsOut); err != nil {
+		t.Fatalf("syncKnowledgeBlogs failed: %v", err)
+	}
+	blogHome := readGenerated(t, blogsOut, "content/_index.zh.md")
+	blogHomeEN := readGenerated(t, blogsOut, "content/_index.en.md")
+	for _, entityName := range []string{"XWorkmate", "XConnect", "XConnect Zero", "Open Platform"} {
+		if !strings.Contains(blogHome, entityName) {
+			t.Errorf("zh blog home missing %q:\n%s", entityName, blogHome)
+		}
+		if !strings.Contains(blogHomeEN, entityName) {
+			t.Errorf("en blog home missing %q:\n%s", entityName, blogHomeEN)
+		}
+	}
+	var blogPost string
+	_ = filepath.WalkDir(filepath.Join(blogsOut, "content"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasPrefix(filepath.Base(p), "article-") {
+			return nil
+		}
+		if data, rerr := os.ReadFile(p); rerr == nil {
+			blogPost = string(data)
+		}
+		return nil
+	})
+	for _, want := range []string{"entity: xworkmate", "doc_type: blog", "updated: 2026-12-29T00:00:00Z"} {
+		if !strings.Contains(blogPost, want) {
+			t.Errorf("blog post missing %q:\n%s", want, blogPost)
+		}
+	}
+
+	if _, err := syncKnowledgeDocs(knowledge, docsOut, "https://xworktech.com"); err != nil {
+		t.Fatalf("syncKnowledgeDocs failed: %v", err)
+	}
+	var docPage string
+	_ = filepath.WalkDir(filepath.Join(docsOut, "content"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(p) != "doc-overview.zh.md" {
+			return nil
+		}
+		if data, rerr := os.ReadFile(p); rerr == nil && strings.Contains(string(data), "XConnect Zero 总览") {
+			docPage = string(data)
+		}
+		return nil
+	})
+	for _, want := range []string{"entity: xconnect-zero", "doc_type: architecture", "lastmod: \""} {
+		if !strings.Contains(docPage, want) {
+			t.Errorf("doc page missing %q:\n%s", want, docPage)
+		}
+	}
+
+	if _, err := syncEbooks(knowledge, "", ebooksOut, "https://xworktech.com"); err != nil {
+		t.Fatalf("syncEbooks failed: %v", err)
+	}
+	ebookHomeEN := readGenerated(t, ebooksOut, "content/_index.en.md")
+	for _, entityName := range []string{"XWorkmate", "XConnect", "XConnect Zero", "Open Platform"} {
+		if !strings.Contains(ebookHomeEN, entityName) {
+			t.Errorf("en ebook home missing %q:\n%s", entityName, ebookHomeEN)
+		}
+	}
+}

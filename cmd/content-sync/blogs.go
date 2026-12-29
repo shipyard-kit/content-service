@@ -434,7 +434,7 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 	}
 
 	meta := map[string]any{"title": title, "description": description, "type": "blog", "tags": []string{}}
-	for _, key := range []string{"date", "tags", "author", "authors", "images", "image", "cover", "canonical", "noindex"} {
+	for _, key := range []string{"date", "updated", "tags", "author", "authors", "images", "image", "cover", "canonical", "noindex", "entity", "doc_type"} {
 		if value, ok := source[key]; ok && value != nil {
 			meta[key] = value
 		}
@@ -668,7 +668,7 @@ func writeIndexes(out, lang string, columnLanguages map[string]map[string]int) e
 	home := map[string]any{
 		"type":              "blog",
 		"title":             (localized{"工程博客", "Engineering Blog"}).forLang(lang),
-		"description":       (localized{"来自 XWorkTech 的工程实践与技术观察，涵盖云基础设施、平台工程、安全和数据智能。", "Engineering practice and technical perspectives from XWorkTech on cloud infrastructure, platforms, security, and data."}).forLang(lang),
+		"description":       (localized{"来自 XWorkTech 的工程实践与技术观察，记录 XWorkmate、XConnect、XConnect Zero 与 Open Platform 背后的云基础设施、安全、可观测性与智能体架构。", "Engineering notes from XWorkTech covering cloud infrastructure, security, observability, and agent architecture behind XWorkmate, XConnect, XConnect Zero, and Open Platform."}).forLang(lang),
 		"toc_taxonomies":    false,
 		"page_width":        "full",
 		"sidebar_enabled":   false,

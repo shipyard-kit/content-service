@@ -7,7 +7,14 @@ columns:
       - { label: Docs, url: 'https://xworktech.com/docs/' }
       - { label: Blog, url: 'https://xworktech.com/blogs/' }
       - { label: E-books, url: 'https://xworktech.com/ebooks/' }
+  - title: Products & Open Source
+    links:
+      - { label: XWorkmate, url: 'https://xworktech.com/products/xworkmate/' }
+      - { label: XConnect, url: 'https://xworktech.com/products/xconnect/' }
+      - { label: XConnect Zero, url: 'https://xworktech.com/products/xconnect-zero/' }
+      - { label: Open Platform, url: 'https://xworktech.com/products/open-platform/' }
   - title: XWorkTech
     links:
       - { label: Home, url: 'https://xworktech.com/' }
+      - { label: Downloads, url: 'https://xworktech.com/download' }
       - { label: Console, url: 'https://console.svc.plus/panel' }

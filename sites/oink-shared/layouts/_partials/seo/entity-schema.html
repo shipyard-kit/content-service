@@ -1,0 +1,59 @@
+{{- $isEN := eq .Site.Language.Lang "en" -}}
+{{- $publisher := dict
+  "@type" "Organization"
+  "name" "XWorkTech"
+  "legalName" "XWork Technologies LLC"
+  "url" "https://xworktech.com/"
+-}}
+{{- $rawEntity := lower (strings.TrimSpace (printf "%v" (.Params.entity | default ""))) -}}
+{{- $entity := "" -}}
+{{- if in (slice "xworkmate" "xconnect" "xconnect-zero" "open-platform") $rawEntity -}}
+  {{- $entity = $rawEntity -}}
+{{- else -}}
+  {{- $path := lower .RelPermalink -}}
+  {{- if strings.Contains $path "/xconnect-zero/" -}}
+    {{- $entity = "xconnect-zero" -}}
+  {{- else if strings.Contains $path "/xconnect/" -}}
+    {{- $entity = "xconnect" -}}
+  {{- else if strings.Contains $path "/xworkmate/" -}}
+    {{- $entity = "xworkmate" -}}
+  {{- else if strings.Contains $path "/open-platform/" -}}
+    {{- $entity = "open-platform" -}}
+  {{- end -}}
+{{- end -}}
+{{- $about := dict -}}
+{{- if eq $entity "xworkmate" -}}
+  {{- $about = dict
+    "@type" "SoftwareApplication"
+    "name" "XWorkmate"
+    "applicationCategory" "DeveloperApplication"
+    "url" "https://xworktech.com/products/xworkmate/"
+    "description" (cond $isEN "DeepSeek Harness AI workspace for multi-agent collaboration, skill orchestration, and verifiable engineering workflows." "面向多智能体协同、技能编排与可验证工程闭环的 DeepSeek Harness AI 工作空间。")
+  -}}
+{{- else if eq $entity "xconnect" -}}
+  {{- $about = dict
+    "@type" "SoftwareApplication"
+    "name" "XConnect"
+    "applicationCategory" "NetworkingApplication"
+    "url" "https://xworktech.com/products/xconnect/"
+    "description" (cond $isEN "Cross-platform AI connectivity and network diagnostics client with smart split routing and encrypted DNS." "提供智能分流路由、加密 DNS 与网络诊断能力的跨平台 AI 联网客户端。")
+  -}}
+{{- else if eq $entity "xconnect-zero" -}}
+  {{- $about = dict
+    "@type" "SoftwareApplication"
+    "name" "XConnect Zero"
+    "alternateName" "xconnect-one"
+    "applicationCategory" "NetworkingApplication"
+    "url" "https://xworktech.com/products/xconnect-zero/"
+    "description" (cond $isEN "Self-hosted zero-trust overlay network with decoupled control and data planes for multi-host and multi-cloud connectivity." "支持控制面与数据面解耦、面向多主机与多云安全互联的可自托管零信任覆盖网络。")
+  -}}
+{{- else if eq $entity "open-platform" -}}
+  {{- $about = dict
+    "@type" "Service"
+    "name" "Open Platform"
+    "serviceType" (cond $isEN "Open-source cloud-neutral DevOps, multi-cloud governance, observability, and IaC/GitOps solutions" "云中立 DevOps、多云治理、可观测性与 IaC/GitOps 开源解决方案")
+    "url" "https://xworktech.com/products/open-platform/"
+    "description" (cond $isEN "Open-source solution suite and delivery handbooks built around open standards such as PostgreSQL, K3s, Vault, Terraform, and OpenTelemetry." "基于 PostgreSQL、K3s、Vault、Terraform 与 OpenTelemetry 等开放标准的开源解决方案与交付手册。")
+  -}}
+{{- end -}}
+{{- return (dict "publisher" $publisher "about" $about "entity" $entity) -}}
