@@ -5,6 +5,13 @@
 {{ with .Description | strings.TrimSpace }}
 
 > {{ replace . "\n" "\n> " -}}
+{{ if eq $.Site.Language.Lang "zh" }}
+>
+> 本站内容围绕三项核心产品与一套开源解决方案展开：XWorkmate（DeepSeek Harness AI 工作空间）、XConnect（跨平台 AI 联网与诊断客户端）、XConnect Zero（可自托管零信任覆盖网络 xconnect-one），以及 Open Platform（DevOps、多云治理、可观测性与 IaC/GitOps 开源方案）。产品与下载入口：https://xworktech.com/products/ 与 https://xworktech.com/download 。
+{{ else }}
+>
+> Content covers three core products and one open-source solution suite: XWorkmate (DeepSeek Harness AI workspace), XConnect (cross-platform AI connectivity and diagnostics client), XConnect Zero (self-hosted zero-trust overlay network, xconnect-one), and Open Platform (open-source DevOps, multi-cloud governance, observability, and IaC/GitOps solutions). Product pages and downloads: https://xworktech.com/products/ and https://xworktech.com/download .
+{{ end -}}
 
 {{ end -}}
 

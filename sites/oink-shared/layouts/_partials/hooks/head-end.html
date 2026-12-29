@@ -1,4 +1,7 @@
 {{- if or .IsPage .IsHome .IsSection -}}
+  {{- $entityData := partial "seo/entity-schema.html" . -}}
+  {{- $publisher := index $entityData "publisher" -}}
+  {{- $about := index $entityData "about" -}}
   {{- $schema := dict "@context" "https://schema.org" "url" .Permalink "inLanguage" .Site.Language.Locale -}}
   {{- if eq .Type "blog" -}}
     {{- if .IsPage -}}
@@ -8,14 +11,24 @@
         "description" .Description
         "mainEntityOfPage" .Permalink
         "datePublished" (.Date.Format "2006-01-02")
-        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+        "publisher" $publisher) -}}
+      {{- with .Params.updated -}}
+        {{- $mod := time.AsTime . -}}
+        {{- if not $mod.IsZero -}}
+          {{- $schema = merge $schema (dict "dateModified" ($mod.Format "2006-01-02")) -}}
+        {{- end -}}
+      {{- else -}}
+        {{- if not .Lastmod.IsZero -}}
+          {{- $schema = merge $schema (dict "dateModified" (.Lastmod.Format "2006-01-02")) -}}
+        {{- end -}}
+      {{- end -}}
       {{- with .Params.author -}}
         {{- if eq (printf "%T" .) "string" -}}
           {{- $schema = merge $schema (dict "author" (dict "@type" "Person" "name" .)) -}}
         {{- end -}}
       {{- end -}}
     {{- else -}}
-      {{- $schema = merge $schema (dict "@type" "Blog" "name" .Title "description" .Description) -}}
+      {{- $schema = merge $schema (dict "@type" "Blog" "name" .Title "description" .Description "publisher" $publisher) -}}
     {{- end -}}
   {{- else if eq .Type "docs" -}}
     {{- if .IsPage -}}
@@ -24,27 +37,33 @@
         "headline" .Title
         "description" .Description
         "mainEntityOfPage" .Permalink
-        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+        "publisher" $publisher) -}}
+      {{- if not .Lastmod.IsZero -}}
+        {{- $schema = merge $schema (dict "dateModified" (.Lastmod.Format "2006-01-02")) -}}
+      {{- end -}}
     {{- else -}}
-      {{- $schema = merge $schema (dict "@type" "CollectionPage" "name" .Title "description" .Description) -}}
+      {{- $schema = merge $schema (dict "@type" "CollectionPage" "name" .Title "description" .Description "publisher" $publisher) -}}
     {{- end -}}
   {{- else if eq .Type "book" -}}
     {{- if .IsHome -}}
-      {{- $schema = merge $schema (dict "@type" "CollectionPage" "name" .Title "description" .Description) -}}
+      {{- $schema = merge $schema (dict "@type" "CollectionPage" "name" .Title "description" .Description "publisher" $publisher) -}}
     {{- else if .IsSection -}}
       {{- $schema = merge $schema (dict
         "@type" "Book"
         "name" .Title
         "description" .Description
-        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+        "publisher" $publisher) -}}
     {{- else -}}
       {{- $schema = merge $schema (dict
         "@type" "Chapter"
         "name" .Title
         "description" .Description
         "mainEntityOfPage" .Permalink
-        "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
+        "publisher" $publisher) -}}
     {{- end -}}
+  {{- end -}}
+  {{- if gt (len $about) 0 -}}
+    {{- $schema = merge $schema (dict "about" $about) -}}
   {{- end -}}
   {{- if index $schema "@type" -}}
 <script type="application/ld+json">{{ $schema | jsonify | safeJS }}</script>

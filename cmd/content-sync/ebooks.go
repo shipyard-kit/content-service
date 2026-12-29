@@ -169,7 +169,7 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		body := introZH
 		if lang == "en" {
 			title = "Open-Source E-books"
-			desc = "Open-source e-books and engineering handbooks published via GitOps with online reading and SHA-256 verified Release downloads."
+			desc = "Open-source e-books and engineering handbooks maintained around XWorkmate, XConnect, XConnect Zero, and Open Platform, published via GitOps with online reading and SHA-256 verified Release downloads."
 			body = introEN
 		}
 		meta := map[string]any{

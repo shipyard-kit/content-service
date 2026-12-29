@@ -521,3 +521,61 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
 .td-shell-sidebar__aside .xw-toc-rail-btn {
   display: none;
 }
+
+/* Subtle editorial reference strip connecting /blogs/ to core products and open-source suite. */
+.xworktech-blog-ecosystem {
+  margin-block-start: 2.75rem;
+  padding-block-start: 1.75rem;
+  border-block-start: 1px solid var(--blog-rule);
+}
+
+.xworktech-blog-ecosystem-intro {
+  color: var(--blog-muted);
+  font-size: .9375rem;
+  line-height: 1.6;
+  margin: 0 0 1.25rem;
+  max-width: 68ch;
+}
+
+.xworktech-blog-ecosystem-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem 1.5rem;
+}
+
+.xworktech-blog-ecosystem-item {
+  padding-block: .75rem;
+  border-block-start: 1px solid var(--blog-rule);
+}
+
+.xworktech-blog-ecosystem-item h3 {
+  margin: 0 0 .35rem;
+  color: var(--blog-heading);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.xworktech-blog-ecosystem-item p {
+  margin: 0;
+  color: var(--blog-muted);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+
+.xworktech-blog-ecosystem-links {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  margin-block-start: .5rem !important;
+  font-size: .8125rem;
+}
+
+.xworktech-blog-ecosystem-links a {
+  text-decoration: none;
+}
+
+.xworktech-blog-ecosystem-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}

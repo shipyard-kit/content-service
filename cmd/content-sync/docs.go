@@ -309,6 +309,15 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 				if preferred.Canonical != "" {
 					meta["canonical"] = preferred.Canonical
 				}
+				if preferred.Entity != "" {
+					meta["entity"] = preferred.Entity
+				}
+				if preferred.DocType != "" {
+					meta["doc_type"] = preferred.DocType
+				}
+				if _, err := time.Parse(time.RFC3339, preferred.UpdatedAt); err == nil {
+					meta["lastmod"] = preferred.UpdatedAt
+				}
 				// Internal repository metadata files and frontmatter/IGNORE.md noindex pages
 				// stay reachable but are marked noindex and dropped from the sitemap.
 				if preferred.Noindex || isInternalDocMetaPage(preferred.Slug, pk) {

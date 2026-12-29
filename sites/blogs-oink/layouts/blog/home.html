@@ -27,6 +27,49 @@
       {{ partial .partial $context }}
     {{ end }}
   </div>
+  {{- $isEN := eq $locale "en" -}}
+  <aside class="xworktech-blog-ecosystem" aria-labelledby="xworktech-blog-ecosystem-heading">
+    <h2 id="xworktech-blog-ecosystem-heading">{{ if $isEN }}Related products &amp; open source{{ else }}相关产品与开源体系{{ end }}</h2>
+    <p class="xworktech-blog-ecosystem-intro">{{ if $isEN }}These engineering notes record the architecture trade-offs, troubleshooting logs, and standards behind the tools below.{{ else }}本专栏记录以下三项核心产品与开源解决方案在真实工程环境中的架构权衡、排障复盘与可复用规范。{{ end }}</p>
+    <div class="xworktech-blog-ecosystem-grid">
+      <div class="xworktech-blog-ecosystem-item">
+        <h3>XWorkmate</h3>
+        <p>{{ if $isEN }}DeepSeek Harness AI workspace for multi-agent workflows and skill orchestration.{{ else }}面向多智能体协同与技能编排的 DeepSeek Harness AI 工作空间。{{ end }}</p>
+        <p class="xworktech-blog-ecosystem-links">
+          <a href="{{ if $isEN }}https://xworktech.com/docs/en/xworkmate/overview/{{ else }}https://xworktech.com/docs/xworkmate/overview/{{ end }}">{{ if $isEN }}Docs{{ else }}文档{{ end }}</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://xworktech.com/products/xworkmate/">{{ if $isEN }}Overview{{ else }}说明{{ end }}</a>
+        </p>
+      </div>
+      <div class="xworktech-blog-ecosystem-item">
+        <h3>XConnect</h3>
+        <p>{{ if $isEN }}Cross-platform AI connectivity and network diagnostics client.{{ else }}支持智能分流、加密 DNS 与网络诊断的跨平台 AI 联网客户端。{{ end }}</p>
+        <p class="xworktech-blog-ecosystem-links">
+          <a href="{{ if $isEN }}https://xworktech.com/docs/en/xconnect/overview/{{ else }}https://xworktech.com/docs/xconnect/overview/{{ end }}">{{ if $isEN }}Docs{{ else }}文档{{ end }}</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://xworktech.com/products/xconnect/">{{ if $isEN }}Overview{{ else }}说明{{ end }}</a>
+        </p>
+      </div>
+      <div class="xworktech-blog-ecosystem-item">
+        <h3>XConnect Zero</h3>
+        <p>{{ if $isEN }}Self-hosted zero-trust overlay network (xconnect-one) for multi-cloud hosts.{{ else }}面向多主机与多云安全互联的可自托管零信任覆盖网络（xconnect-one）。{{ end }}</p>
+        <p class="xworktech-blog-ecosystem-links">
+          <a href="{{ if $isEN }}https://xworktech.com/docs/en/xconnect-zero/overview/{{ else }}https://xworktech.com/docs/xconnect-zero/overview/{{ end }}">{{ if $isEN }}Docs{{ else }}文档{{ end }}</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://xworktech.com/products/xconnect-zero/">{{ if $isEN }}Overview{{ else }}说明{{ end }}</a>
+        </p>
+      </div>
+      <div class="xworktech-blog-ecosystem-item">
+        <h3>Open Platform</h3>
+        <p>{{ if $isEN }}Open-source DevOps, observability, FinOps, and IaC/GitOps solution suite.{{ else }}基于开放标准的 DevOps、多云治理、可观测性与 IaC/GitOps 开源方案。{{ end }}</p>
+        <p class="xworktech-blog-ecosystem-links">
+          <a href="{{ if $isEN }}https://xworktech.com/docs/en/open-platform/overview/{{ else }}https://xworktech.com/docs/open-platform/overview/{{ end }}">{{ if $isEN }}Docs{{ else }}文档{{ end }}</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://xworktech.com/products/open-platform/">{{ if $isEN }}Overview{{ else }}说明{{ end }}</a>
+        </p>
+      </div>
+    </div>
+  </aside>
   {{ range $templates }}
     {{ if ne .key $name }}
       <template data-blog-layout-option="{{ .key }}">{{ partial .partial $context }}</template>
