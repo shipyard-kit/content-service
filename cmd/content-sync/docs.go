@@ -22,6 +22,9 @@ type docsReport struct {
 	Revision    string            `json:"revision"`
 	Collections int               `json:"collections"`
 	PageCount   int               `json:"pageCount"`
+	ZHPageCount int               `json:"zhPageCount"`
+	ENPageCount int               `json:"enPageCount"`
+	Pairs       int               `json:"pairs"`
 	Assets      int               `json:"assets"`
 	Pages       map[string]string `json:"pages"`
 	Collection  map[string]string `json:"collectionDefaults"`
@@ -44,14 +47,16 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 		return report, err
 	}
 
-	// Copy docs/assets into static/doc-assets so relative image references keep working cleanly.
-	assetsRoot := filepath.Join(repo, "docs", "assets")
-	if info, err := os.Stat(assetsRoot); err == nil && info.IsDir() {
-		count, err := copyStaticTree(assetsRoot, filepath.Join(out, "static", "doc-assets"), 5*1024*1024)
-		if err != nil {
-			return report, err
+	// Copy docs/assets (CN/docs/assets, EN/docs/assets, or legacy docs/assets) into static/doc-assets.
+	for _, rel := range []string{"CN/docs/assets", "EN/docs/assets", "docs/assets"} {
+		assetsRoot := filepath.Join(repo, filepath.FromSlash(rel))
+		if info, err := os.Stat(assetsRoot); err == nil && info.IsDir() {
+			count, err := copyStaticTree(assetsRoot, filepath.Join(out, "static", "doc-assets"), 5*1024*1024)
+			if err != nil {
+				return report, err
+			}
+			report.Assets += count
 		}
-		report.Assets += count
 	}
 	// Also publish repo-level assets/ (AI collaboration guide, global-mesh covers, etc.).
 	repoAssets := filepath.Join(repo, "assets")
@@ -100,131 +105,214 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 		}
 	}
 
-	docsRoot := filepath.Join(repo, "docs")
 	exportedRoutes := map[string]struct{}{}
 	assetMap := map[string]string{}
 
 	for colIdx, col := range snapshot.Collections {
 		report.Collections++
 		defaultSlug := col.DefaultVersionSlug
-		var defaultPage content.DocPage
-		hasDefault := false
-		if defaultSlug != "" {
-			if p, ok := snapshot.PagesByKey[col.Slug+"::"+defaultSlug]; ok {
-				defaultPage = p
-				hasDefault = true
-			}
-		}
-
 		colWeight := 1000 + (colIdx+1)*10
 		if w, ok := docsCollectionWeights[col.Slug]; ok {
 			colWeight = w
 		} else if w, ok := colWeights[col.Slug]; ok {
 			colWeight = w
 		}
-		colDesc := cleanPublicSummary(col.Description)
-		if colDesc == "" || isNoisyDocSummary(colDesc) || isNoisyDocSummary(col.Description) {
-			colDesc = ""
-		}
-		colMeta := map[string]any{
-			"type":        "docs",
-			"title":       col.Title,
-			"description": colDesc,
-			"weight":      colWeight,
-			"url":         "/" + col.Slug + "/",
-		}
-		colBody := []byte(col.Description + "\n")
-		if hasDefault {
-			colMeta["title"] = defaultPage.Version.Title
-			if d := cleanPublicSummary(defaultPage.Version.Description); d != "" && !isNoisyDocSummary(d) && !isNoisyDocSummary(defaultPage.Version.Description) {
-				colMeta["description"] = d
+
+		// Determine which languages actually have pages in this collection.
+		langsPresent := map[string]bool{}
+		for _, ver := range col.Versions {
+			l := ver.Language
+			if l != "en" {
+				l = "zh"
 			}
-			colBody = prepareDocBody(docsRoot, repo, out, defaultPage.Version, &report, assetMap)
-			report.Collection["/docs/"+col.Slug] = defaultPage.Version.Title
-		}
-		// Collection cards on /docs/ use curated Chinese product summaries so upstream
-		// service READMEs (re-copied daily by sync-service-docs.sh) cannot leak template text.
-		if summary, ok := docsCollectionSummaries[col.Slug]; ok {
-			colMeta["description"] = summary
-		}
-		if desc, _ := colMeta["description"].(string); isNoisyDocSummary(desc) {
-			colMeta["description"] = ""
-		}
-		if err := writeMarkdown(out, path.Join("content", col.Slug, "_index.zh.md"), colMeta, colBody); err != nil {
-			return report, err
+			langsPresent[l] = true
 		}
 
-		versions := slices.Clone(col.Versions)
-		slices.SortFunc(versions, func(a, b content.DocVersion) int {
-			return strings.Compare(a.Slug, b.Slug)
-		})
-
-		seenKey := map[string]bool{}
-		for verIdx, ver := range versions {
-			key := col.Slug + "::" + ver.Slug
-			if seenKey[key] {
+		for _, lang := range []string{"zh", "en"} {
+			if !langsPresent[lang] {
 				continue
 			}
-			seenKey[key] = true
-			page, ok := snapshot.PagesByKey[key]
-			if !ok {
-				continue
+			var defaultPage content.DocPage
+			hasDefault := false
+			if defaultSlug != "" {
+				if p, ok := snapshot.PagesByKey[content.PageKeyWithLang(col.Slug, lang, defaultSlug)]; ok {
+					defaultPage = p
+					hasDefault = true
+				} else if lang == "zh" {
+					if p, ok := snapshot.PagesByKey[content.PageKey(col.Slug, defaultSlug)]; ok && p.Version.Language != "en" {
+						defaultPage = p
+						hasDefault = true
+					}
+				}
 			}
-			preferred := page.Version
-			docTitle := normalizeMirrorDocTitle(col.Slug, preferred.Title)
+			colDesc := cleanPublicSummary(col.Description)
+			if colDesc == "" || isNoisyDocSummary(colDesc) || isNoisyDocSummary(col.Description) {
+				colDesc = ""
+			}
+			colURL := "/" + col.Slug + "/"
+			routePrefix := "/docs/"
+			if lang == "en" {
+				colURL = "/en/" + col.Slug + "/"
+				routePrefix = "/docs/en/"
+			}
+			colMeta := map[string]any{
+				"type":           "docs",
+				"title":          col.Title,
+				"description":    colDesc,
+				"weight":         colWeight,
+				"url":            colURL,
+				"translationKey": col.Slug,
+			}
+			colBody := []byte(col.Description + "\n")
+			if hasDefault {
+				colMeta["title"] = defaultPage.Version.Title
+				if d := cleanPublicSummary(defaultPage.Version.Description); d != "" && !isNoisyDocSummary(d) && !isNoisyDocSummary(defaultPage.Version.Description) {
+					colMeta["description"] = d
+				}
+				colBody = prepareDocBody(repo, lang, out, defaultPage.Version, &report, assetMap)
+				if lang == "zh" {
+					report.Collection[routePrefix+col.Slug] = defaultPage.Version.Title
+				}
+			}
+			// Collection cards use curated product summaries so upstream service READMEs
+			// (re-copied daily by sync-service-docs.sh) cannot leak template text.
+			if lang == "zh" {
+				if summary, ok := docsCollectionSummaries[col.Slug]; ok {
+					colMeta["description"] = summary
+				}
+			} else {
+				if summary, ok := docsCollectionSummariesEN[col.Slug]; ok {
+					colMeta["description"] = summary
+				}
+			}
+			if desc, _ := colMeta["description"].(string); isNoisyDocSummary(desc) {
+				colMeta["description"] = ""
+			}
+			if err := writeMarkdown(out, path.Join("content", col.Slug, "_index."+lang+".md"), colMeta, colBody); err != nil {
+				return report, err
+			}
+		}
 
-			route := "/docs/" + col.Slug + "/" + preferred.Slug
-			if _, dup := exportedRoutes[route]; dup {
-				continue
+		// Group versions by slug so we can emit both .zh.md and .en.md with shared translationKey.
+		type slugPair struct {
+			zh *content.DocPage
+			en *content.DocPage
+		}
+		bySlug := map[string]*slugPair{}
+		slugOrder := []string{}
+		for _, ver := range col.Versions {
+			if _, ok := bySlug[ver.Slug]; !ok {
+				bySlug[ver.Slug] = &slugPair{}
+				slugOrder = append(slugOrder, ver.Slug)
 			}
-			exportedRoutes[route] = struct{}{}
-			report.Pages[route] = docTitle
-			report.PageCount++
+			l := ver.Language
+			if l != "en" {
+				l = "zh"
+			}
+			if l == "en" {
+				if p, ok := snapshot.PagesByKey[content.PageKeyWithLang(col.Slug, "en", ver.Slug)]; ok {
+					cp := p
+					bySlug[ver.Slug].en = &cp
+				}
+			} else {
+				if p, ok := snapshot.PagesByKey[content.PageKeyWithLang(col.Slug, "zh", ver.Slug)]; ok {
+					cp := p
+					bySlug[ver.Slug].zh = &cp
+				} else if p, ok := snapshot.PagesByKey[content.PageKey(col.Slug, ver.Slug)]; ok && p.Version.Language != "en" {
+					cp := p
+					bySlug[ver.Slug].zh = &cp
+				}
+			}
+		}
+		slices.Sort(slugOrder)
 
-			weight := (verIdx + 1) * 10
-			if w, ok := navWeights[route]; ok {
-				weight = w
-			} else if preferred.Slug == defaultSlug {
-				weight = 1
+		for verIdx, slug := range slugOrder {
+			pair := bySlug[slug]
+			if pair.zh != nil && pair.en != nil {
+				report.Pairs++
 			}
+			for _, item := range []struct {
+				lang string
+				page *content.DocPage
+			}{
+				{"zh", pair.zh},
+				{"en", pair.en},
+			} {
+				if item.page == nil {
+					continue
+				}
+				lang := item.lang
+				page := *item.page
+				preferred := page.Version
+				docTitle := normalizeMirrorDocTitleForLang(col.Slug, preferred.Title, lang)
 
-			dateVal := preferred.UpdatedAt
-			if _, err := time.Parse(time.RFC3339, dateVal); err != nil {
-				dateVal = time.Now().UTC().Format(time.RFC3339)
-			}
+				routePrefix := "/docs/"
+				urlPrefix := "/"
+				if lang == "en" {
+					routePrefix = "/docs/en/"
+					urlPrefix = "/en/"
+				}
+				route := routePrefix + col.Slug + "/" + preferred.Slug
+				if _, dup := exportedRoutes[route]; dup {
+					continue
+				}
+				exportedRoutes[route] = struct{}{}
+				report.Pages[route] = docTitle
+				report.PageCount++
+				if lang == "en" {
+					report.ENPageCount++
+				} else {
+					report.ZHPageCount++
+				}
 
-			docURL := "/" + col.Slug + "/" + preferred.Slug + "/"
-			docDesc := cleanPublicSummary(preferred.Description)
-			if docDesc == "" || isNoisyDocSummary(docDesc) || isNoisyDocSummary(preferred.Description) {
-				docDesc = ""
-			}
-			meta := map[string]any{
-				"type":        "docs",
-				"title":       docTitle,
-				"description": docDesc,
-				"weight":      weight,
-				"date":        dateVal,
-				"tags":        preferred.Tags,
-				"url":         docURL,
-			}
-			if preferred.Category != "" {
-				meta["categories"] = []string{preferred.Category}
-			}
-			if preferred.Canonical != "" {
-				meta["canonical"] = preferred.Canonical
-			}
-			// Internal repository metadata files and frontmatter/IGNORE.md noindex pages
-			// stay reachable but are marked noindex and dropped from the sitemap.
-			if preferred.Noindex || isInternalDocMetaPage(preferred.Slug, ver.Slug) {
-				meta["noindex"] = true
-			}
+				weight := (verIdx + 1) * 10
+				if w, ok := navWeights[route]; ok {
+					weight = w
+				} else if w, ok := navWeights["/docs/"+col.Slug+"/"+preferred.Slug]; ok {
+					weight = w
+				} else if preferred.Slug == defaultSlug {
+					weight = 1
+				}
 
-			body := prepareDocBody(docsRoot, repo, out, page.Version, &report, assetMap)
-			// Sanitize filename to avoid Hugo leaf-bundle collisions (e.g. index.md / README.md).
-			safeSlug := sanitizeDocFilename(ver.Slug)
-			targetFile := path.Join("content", col.Slug, "doc-"+safeSlug+".zh.md")
-			if err := writeMarkdown(out, targetFile, meta, body); err != nil {
-				return report, fmt.Errorf("write doc %s: %w", route, err)
+				dateVal := preferred.UpdatedAt
+				if _, err := time.Parse(time.RFC3339, dateVal); err != nil {
+					dateVal = time.Now().UTC().Format(time.RFC3339)
+				}
+
+				docURL := urlPrefix + col.Slug + "/" + preferred.Slug + "/"
+				docDesc := cleanPublicSummary(preferred.Description)
+				if docDesc == "" || isNoisyDocSummary(docDesc) || isNoisyDocSummary(preferred.Description) {
+					docDesc = ""
+				}
+				meta := map[string]any{
+					"type":           "docs",
+					"title":          docTitle,
+					"description":    docDesc,
+					"weight":         weight,
+					"date":           dateVal,
+					"tags":           preferred.Tags,
+					"url":            docURL,
+					"translationKey": col.Slug + "/" + preferred.Slug,
+				}
+				if preferred.Category != "" {
+					meta["categories"] = []string{preferred.Category}
+				}
+				if preferred.Canonical != "" {
+					meta["canonical"] = preferred.Canonical
+				}
+				// Internal repository metadata files and frontmatter/IGNORE.md noindex pages
+				// stay reachable but are marked noindex and dropped from the sitemap.
+				if preferred.Noindex || isInternalDocMetaPage(preferred.Slug, slug) {
+					meta["noindex"] = true
+				}
+
+				body := prepareDocBody(repo, lang, out, page.Version, &report, assetMap)
+				// Sanitize filename to avoid Hugo leaf-bundle collisions (e.g. index.md / README.md).
+				safeSlug := sanitizeDocFilename(slug)
+				targetFile := path.Join("content", col.Slug, "doc-"+safeSlug+"."+lang+".md")
+				if err := writeMarkdown(out, targetFile, meta, body); err != nil {
+					return report, fmt.Errorf("write doc %s: %w", route, err)
+				}
 			}
 		}
 	}
@@ -237,8 +325,40 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 	return report, nil
 }
 
-func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *docsReport, assetMap map[string]string) []byte {
+func docAssetRelFromCandidate(repo, candidate string) (string, bool) {
+	rel, err := filepath.Rel(repo, candidate)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	relSlash := filepath.ToSlash(rel)
+	for _, prefix := range []string{"CN/docs/", "EN/docs/", "docs/"} {
+		if strings.HasPrefix(relSlash, prefix) {
+			return strings.TrimPrefix(relSlash, prefix), true
+		}
+	}
+	return "", false
+}
+
+func resolveDocRootForSource(repo, srcAbs string) (rootAbs, rootLang string) {
+	rel, err := filepath.Rel(repo, srcAbs)
+	if err == nil {
+		relSlash := filepath.ToSlash(rel)
+		switch {
+		case strings.HasPrefix(relSlash, "CN/docs/"):
+			return filepath.Join(repo, "CN", "docs"), "zh"
+		case strings.HasPrefix(relSlash, "EN/docs/"):
+			return filepath.Join(repo, "EN", "docs"), "en"
+		}
+	}
+	return filepath.Join(repo, "docs"), ""
+}
+
+func prepareDocBody(repo, lang, out string, ver content.DocVersion, report *docsReport, assetMap map[string]string) []byte {
 	srcAbs := filepath.Join(repo, filepath.FromSlash(ver.SourcePath))
+	docsRoot, rootLang := resolveDocRootForSource(repo, srcAbs)
+	if rootLang == "" {
+		rootLang = lang
+	}
 	body := rewriteMarkdownDestinations([]byte(ver.Markdown), func(dest string) string {
 		if strings.HasPrefix(strings.ToLower(dest), "file:") {
 			return "#"
@@ -256,40 +376,49 @@ func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *
 		}
 		ext := strings.ToLower(path.Ext(u.Path))
 		if ext == ".md" || ext == ".mdx" {
-			return resolveDocSiblingURL(docsRoot, srcAbs, dest)
+			return resolveDocSiblingURL(repo, docsRoot, rootLang, srcAbs, dest)
 		}
 		if isWebImageExt(ext) {
-			candidate := filepath.Clean(filepath.Join(filepath.Dir(srcAbs), filepath.FromSlash(u.Path)))
+			candidates := []string{filepath.Clean(filepath.Join(filepath.Dir(srcAbs), filepath.FromSlash(u.Path)))}
 			if strings.HasPrefix(dest, "/assets/") {
-				candidate = filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(dest, "/")))
+				candidates = []string{filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(dest, "/")))}
+			} else if subRel, ok := docAssetRelFromCandidate(repo, candidates[0]); ok {
+				// Shared doc images live once under CN/docs/; fall back across roots.
+				candidates = append(candidates,
+					filepath.Join(repo, "CN", "docs", filepath.FromSlash(subRel)),
+					filepath.Join(repo, "EN", "docs", filepath.FromSlash(subRel)),
+					filepath.Join(repo, "docs", filepath.FromSlash(subRel)),
+				)
 			}
-			if mapped, ok := assetMap[candidate]; ok {
-				return mapped
-			}
-			if rel, err := filepath.Rel(docsRoot, candidate); err == nil && !strings.HasPrefix(rel, "..") {
-				if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() && info.Size() <= 5*1024*1024 {
-					destRel := path.Join("doc-assets", filepath.ToSlash(rel))
-					if data, readErr := os.ReadFile(candidate); readErr == nil {
-						if writeErr := writeFile(out, path.Join("static", destRel), data); writeErr == nil {
-							publicURL := "/docs" + escapedPath(destRel)
-							assetMap[candidate] = publicURL
-							report.Assets++
-							return publicURL
-						}
-					}
+			for _, candidate := range candidates {
+				if mapped, ok := assetMap[candidate]; ok {
+					return mapped
 				}
-			}
-			if rel, err := filepath.Rel(repo, candidate); err == nil && !strings.HasPrefix(rel, "..") {
-				relSlash := filepath.ToSlash(rel)
-				if strings.HasPrefix(relSlash, "assets/") {
+				if docRel, ok := docAssetRelFromCandidate(repo, candidate); ok {
 					if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() && info.Size() <= 5*1024*1024 {
-						destRel := path.Join("repo-assets", strings.TrimPrefix(relSlash, "assets/"))
+						destRel := path.Join("doc-assets", docRel)
 						if data, readErr := os.ReadFile(candidate); readErr == nil {
 							if writeErr := writeFile(out, path.Join("static", destRel), data); writeErr == nil {
 								publicURL := "/docs" + escapedPath(destRel)
 								assetMap[candidate] = publicURL
 								report.Assets++
 								return publicURL
+							}
+						}
+					}
+				}
+				if rel, err := filepath.Rel(repo, candidate); err == nil && !strings.HasPrefix(rel, "..") {
+					relSlash := filepath.ToSlash(rel)
+					if strings.HasPrefix(relSlash, "assets/") {
+						if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() && info.Size() <= 5*1024*1024 {
+							destRel := path.Join("repo-assets", strings.TrimPrefix(relSlash, "assets/"))
+							if data, readErr := os.ReadFile(candidate); readErr == nil {
+								if writeErr := writeFile(out, path.Join("static", destRel), data); writeErr == nil {
+									publicURL := "/docs" + escapedPath(destRel)
+									assetMap[candidate] = publicURL
+									report.Assets++
+									return publicURL
+								}
 							}
 						}
 					}
@@ -308,17 +437,20 @@ func prepareDocBody(docsRoot, repo, out string, ver content.DocVersion, report *
 	return body
 }
 
-func resolveDocSiblingURL(docsRoot, source, destination string) string {
+func resolveDocSiblingURL(repo, docsRoot, lang, source, destination string) string {
 	u, err := url.Parse(destination)
 	if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" {
 		return destination
 	}
 	target := filepath.Clean(filepath.Join(filepath.Dir(source), filepath.FromSlash(u.Path)))
+	targetRoot := docsRoot
+	targetLang := lang
 	raw, err := os.ReadFile(target)
 	if err != nil {
+		// Check sibling lang suffixes (legacy flat layout) and cross-root CN/EN fallback.
 		stem := strings.TrimSuffix(target, filepath.Ext(target))
 		candidates := []string{stem + ".zh.md", stem + ".en.md"}
-		if strings.HasSuffix(strings.ToLower(source), ".en.md") {
+		if strings.HasSuffix(strings.ToLower(source), ".en.md") || lang == "en" {
 			candidates = []string{stem + ".en.md", stem + ".zh.md"}
 		}
 		for _, candidate := range candidates {
@@ -330,10 +462,34 @@ func resolveDocSiblingURL(docsRoot, source, destination string) string {
 			}
 		}
 		if err != nil {
+			if subRel, ok := docAssetRelFromCandidate(repo, target); ok {
+				for _, alt := range []struct {
+					root string
+					lang string
+				}{
+					{filepath.Join(repo, "EN", "docs"), "en"},
+					{filepath.Join(repo, "CN", "docs"), "zh"},
+				} {
+					if alt.root == docsRoot {
+						continue
+					}
+					candidate := filepath.Join(alt.root, filepath.FromSlash(subRel))
+					if data, readErr := os.ReadFile(candidate); readErr == nil {
+						target = candidate
+						targetRoot = alt.root
+						targetLang = alt.lang
+						raw = data
+						err = nil
+						break
+					}
+				}
+			}
+		}
+		if err != nil {
 			return destination
 		}
 	}
-	rel, err := filepath.Rel(docsRoot, target)
+	rel, err := filepath.Rel(targetRoot, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return destination
 	}
@@ -343,6 +499,8 @@ func resolveDocSiblingURL(docsRoot, source, destination string) string {
 	}
 	meta, _, _ := splitFrontMatter(raw)
 	slug := strings.TrimSuffix(parts[1], path.Ext(parts[1]))
+	slug = strings.TrimSuffix(slug, ".zh")
+	slug = strings.TrimSuffix(slug, ".en")
 	slug = strings.TrimSuffix(slug, "/README")
 	slug = strings.TrimSuffix(slug, "/index")
 	if slug == "README" || slug == "index" || slug == "" {
@@ -351,7 +509,11 @@ func resolveDocSiblingURL(docsRoot, source, destination string) string {
 	if s, ok := meta["slug"].(string); ok && strings.TrimSpace(s) != "" {
 		slug = strings.TrimSpace(s)
 	}
-	u.Path = "/docs/" + parts[0] + "/" + slug + "/"
+	urlPrefix := "/docs/"
+	if targetLang == "en" {
+		urlPrefix = "/docs/en/"
+	}
+	u.Path = urlPrefix + parts[0] + "/" + slug + "/"
 	u.RawPath = ""
 	return u.String()
 }
@@ -508,14 +670,34 @@ var mirrorServiceTitlePrefixes = map[string]struct {
 	"04-postgresql": {prefix: "PostgreSQL 数据服务", tokens: []string{"postgres", "pg"}},
 }
 
+var mirrorServiceTitlePrefixesEN = map[string]struct {
+	prefix string
+	tokens []string
+}{
+	"01-console":    {prefix: "Console", tokens: []string{"console"}},
+	"02-accounts":   {prefix: "Accounts", tokens: []string{"account", "identity", "billing"}},
+	"03-rag-server": {prefix: "RAG Server", tokens: []string{"rag"}},
+	"04-postgresql": {prefix: "PostgreSQL", tokens: []string{"postgres", "pg"}},
+}
+
 // normalizeMirrorDocTitle adds a service-name prefix to generic titles inside the
 // four daily-mirrored service collections so /docs/ pages have unique, search-friendly titles.
 func normalizeMirrorDocTitle(colSlug, title string) string {
+	return normalizeMirrorDocTitleForLang(colSlug, title, "zh")
+}
+
+func normalizeMirrorDocTitleForLang(colSlug, title, lang string) string {
 	trimmed := strings.TrimSpace(title)
 	if trimmed == "" {
 		return trimmed
 	}
-	cfg, ok := mirrorServiceTitlePrefixes[colSlug]
+	table := mirrorServiceTitlePrefixes
+	sep := "："
+	if lang == "en" {
+		table = mirrorServiceTitlePrefixesEN
+		sep = ": "
+	}
+	cfg, ok := table[colSlug]
 	if !ok {
 		return trimmed
 	}
@@ -525,7 +707,27 @@ func normalizeMirrorDocTitle(colSlug, title string) string {
 			return trimmed
 		}
 	}
-	return cfg.prefix + "：" + trimmed
+	return cfg.prefix + sep + trimmed
+}
+
+var docsCollectionSummariesEN = map[string]string{
+	"get-started":              "Getting started: explore XWorkTech architecture whitepapers, Open Platform solutions, and XWorkmate, XConnect, and XConnect Zero docs.",
+	"whitepapers":              "Architecture whitepapers covering cloud-neutral SaaS, multi-cloud platform engineering, Global Mesh, Fluxgate edge gateway, observability, and self-hosted AI bots.",
+	"xworkmate":                "XWorkmate product documentation: DeepSeek Harness edition, AI Workspace architecture, A2A Agent Mesh, and SRE Agent workflows.",
+	"xconnect":                 "XConnect product documentation: installation, configuration, smart routing, diagnostics, and subscription guides across platforms.",
+	"xconnect-zero":            "XConnect Zero product documentation: self-hosted zero-trust overlay network control/data plane architecture, hybrid deployment, and console contracts.",
+	"open-platform":            "Open Platform solutions: DevOps and multi-cloud governance, observability and FinOps, IaC/GitOps delivery, and platform operations runbooks.",
+	"ai-collaboration-guide":   "Working with AI Reference Guide: six collaboration roles from Chat to Specialist and hybrid commercial/open-weight model routing.",
+	"performance-optimization": "Performance & load testing: edge reverse-proxy evolution, low-latency streaming optimization, memory governance, and k6 benchmarks.",
+	"reference":                "Cross-product technical reference: Proxy Server deployment patterns, Supabase/Stripe multi-entity architecture, QMD/MCP specs, and metadata contracts.",
+	"website":                  "Company & compliance: XWork Technologies LLC homepage, product matrix, and app store review compliance specifications.",
+	"design":                   "System design: Console and content-service architecture specs and platform operations center design.",
+	"core-concepts":            "Core concepts: information architecture, bilingual organization, and publishing pipeline for XWorkTech documentation.",
+	"integrations":             "Integrations: microservice documentation onboarding and automated synchronization workflows.",
+	"01-console":               "[Service Reference] Console: unified Web console, user center, subscriptions & orders, admin panel, and operations.",
+	"02-accounts":              "[Service Reference] Accounts: unified identity, plan quotas, Stripe billing, and transactional email docs.",
+	"03-rag-server":            "[Service Reference] RAG Server: knowledge base ingestion, indexing, retrieval-augmented generation APIs, and operations.",
+	"04-postgresql":            "[Service Reference] PostgreSQL: managed database architecture, deployment, migration, backup/recovery, and security runbooks.",
 }
 
 var docsCollectionSummaries = map[string]string{

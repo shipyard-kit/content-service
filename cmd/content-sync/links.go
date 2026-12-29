@@ -17,11 +17,12 @@ import (
 )
 
 type sourceLinks struct {
-	files  fs.FS
-	out    string
-	report *buildReport
-	assets map[string]bool
-	err    error
+	files     fs.FS
+	out       string
+	report    *buildReport
+	assets    map[string]bool
+	pageByRel map[string]string
+	err       error
 }
 
 var assetExtensions = []string{".avif", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".webp", ".pdf", ".mp4", ".webm", ".mp3"}
@@ -90,36 +91,74 @@ func (s *sourceLinks) resolveCandidate(candidate string) string {
 	if route := s.report.Pages[candidate]; route != "" {
 		return route
 	}
+	if route := s.pageByRel[candidate]; route != "" {
+		return route
+	}
 	for _, index := range []string{"index.md", "README.md"} {
 		if route := s.report.Pages[path.Join(candidate, index)]; route != "" {
 			return route
 		}
+		if route := s.pageByRel[path.Join(candidate, index)]; route != "" {
+			return route
+		}
 	}
-	// Never copy website or executable source files to the console origin.
-	info, err := fs.Stat(s.files, candidate)
-	if err != nil {
+	// Resolve shared media and cross-root CN/EN paths without duplicating binaries.
+	candidates := []string{candidate}
+	if strings.HasPrefix(candidate, "EN/content/") {
+		candidates = append(candidates, "CN/content/"+strings.TrimPrefix(candidate, "EN/content/"))
+	} else if strings.HasPrefix(candidate, "content/") && !strings.HasPrefix(candidate, "content/website/") {
+		rest := strings.TrimPrefix(candidate, "content/")
+		candidates = append(candidates, "CN/content/"+rest, "EN/content/"+rest)
+	} else if strings.HasPrefix(candidate, "EN/docs/") {
+		candidates = append(candidates, "CN/docs/"+strings.TrimPrefix(candidate, "EN/docs/"))
+	} else if strings.HasPrefix(candidate, "docs/") {
+		rest := strings.TrimPrefix(candidate, "docs/")
+		candidates = append(candidates, "CN/docs/"+rest, "EN/docs/"+rest)
+	}
+	var resolvedPath string
+	var info fs.FileInfo
+	for _, c := range candidates {
+		if !fs.ValidPath(c) {
+			continue
+		}
+		if fi, err := fs.Stat(s.files, c); err == nil {
+			resolvedPath = c
+			info = fi
+			break
+		}
+	}
+	if info == nil {
 		return ""
 	}
-	if info.Mode().IsRegular() && slices.Contains(assetExtensions, strings.ToLower(path.Ext(candidate))) &&
-		!strings.HasPrefix(candidate, "content/website/") {
-		if !s.assets[candidate] && s.err == nil {
-			data, err := fs.ReadFile(s.files, candidate)
+	if info.Mode().IsRegular() && slices.Contains(assetExtensions, strings.ToLower(path.Ext(resolvedPath))) &&
+		!strings.HasPrefix(resolvedPath, "content/website/") &&
+		!strings.HasPrefix(resolvedPath, "CN/content/website/") &&
+		!strings.HasPrefix(resolvedPath, "EN/content/website/") {
+		// Emit canonical /blogs/media/content/... URLs even when source lives under CN/content/ or EN/content/.
+		mediaRel := resolvedPath
+		if strings.HasPrefix(mediaRel, "CN/content/") {
+			mediaRel = "content/" + strings.TrimPrefix(mediaRel, "CN/content/")
+		} else if strings.HasPrefix(mediaRel, "EN/content/") {
+			mediaRel = "content/" + strings.TrimPrefix(mediaRel, "EN/content/")
+		}
+		if !s.assets[mediaRel] && s.err == nil {
+			data, err := fs.ReadFile(s.files, resolvedPath)
 			if err == nil {
-				err = writeFile(s.out, filepath.ToSlash(filepath.Join("static", "media", candidate)), data)
+				err = writeFile(s.out, filepath.ToSlash(filepath.Join("static", "media", mediaRel)), data)
 			}
 			if err != nil {
 				s.err = err
 				return ""
 			}
-			s.assets[candidate] = true
+			s.assets[mediaRel] = true
 		}
-		return "/blogs/media" + escapedPath(candidate)
+		return "/blogs/media" + escapedPath(mediaRel)
 	}
 	view := "/blob/"
 	if info.IsDir() {
 		view = "/tree/"
 	}
-	return knowledgeURL + view + s.report.Revision + escapedPath(candidate)
+	return knowledgeURL + view + s.report.Revision + escapedPath(resolvedPath)
 }
 
 func (s *sourceLinks) unresolved(source, destination string) {

@@ -108,7 +108,7 @@ def verify_blogs(root: Path, blog_report: dict, template: str):
     print(f"Verified /blogs/: {len(blog_report['pages'])} articles, {blog_report['pairs']} pairs, template={template}")
 
 
-def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
+def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None, require_full_parity: bool = False):
     verify_section_assets(root, "docs")
     sitemap = ElementTree.parse(root / "docs/sitemap.xml")
     locations = set()
@@ -128,8 +128,14 @@ def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
         raise SystemExit(f"docs/sitemap.xml is unexpectedly sparse: {len(locations)}")
 
     checked = 0
+    zh_count = 0
+    en_count = 0
     missing_docs = []
     for route in docs_report.get("pages", {}):
+        if route.startswith("/docs/en/"):
+            en_count += 1
+        else:
+            zh_count += 1
         rel = unquote(route.lstrip("/"))
         html_file = root / rel / "index.html"
         md_file = root / rel / "index.md"
@@ -146,6 +152,9 @@ def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
         sample = "\n".join(missing_docs[:20])
         raise SystemExit(f"Missing {len(missing_docs)} docs pages:\n{sample}")
 
+    if require_full_parity and zh_count != en_count:
+        raise SystemExit(f"Docs bilingual parity required: {zh_count} zh vs {en_count} en")
+
     if baseline_file and baseline_file.is_file():
         expected = [line.strip() for line in baseline_file.read_text(encoding="utf-8").splitlines() if line.strip()]
         missing = []
@@ -158,18 +167,34 @@ def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None):
             raise SystemExit(f"Baseline /docs/ route parity failed ({len(missing)} missing):\n{sample}")
         print(f"Verified /docs/ baseline parity: {len(expected)}/{len(expected)} routes present")
 
-    print(f"Verified /docs/: {docs_report.get('pageCount', 0)} pages, {len(locations)} sitemap URLs")
+    print(
+        f"Verified /docs/: {docs_report.get('pageCount', 0)} pages "
+        f"({zh_count} zh, {en_count} en, {docs_report.get('pairs', 0)} pairs), {len(locations)} sitemap URLs"
+    )
 
 
-def verify_ebooks(root: Path, ebooks_report: dict):
+def verify_ebooks(root: Path, ebooks_report: dict, require_full_parity: bool = False):
     verify_section_assets(root, "ebooks")
+    zh_routes = 0
+    en_routes = 0
     for route in ebooks_report.get("routes", {}):
+        if route.startswith("/ebooks/en/"):
+            en_routes += 1
+        else:
+            zh_routes += 1
         rel = unquote(route.lstrip("/"))
         require(root / rel / "index.html")
         require(root / rel / "index.md")
+    if require_full_parity and ebooks_report.get("zhChapterCount", 0) != ebooks_report.get("enChapterCount", 0):
+        raise SystemExit(
+            f"Ebooks bilingual parity required: {ebooks_report.get('zhChapterCount', 0)} zh vs "
+            f"{ebooks_report.get('enChapterCount', 0)} en chapters"
+        )
     print(
-        f"Verified /ebooks/: {ebooks_report.get('bookCount', 0)} books, "
-        f"{ebooks_report.get('chapterCount', 0)} chapters (l2={ebooks_report.get('l2Enabled')})"
+        f"Verified /ebooks/: {ebooks_report.get('bookCount', 0)} books "
+        f"({ebooks_report.get('enBookCount', 0)} en), {ebooks_report.get('chapterCount', 0)} chapters "
+        f"({ebooks_report.get('zhChapterCount', 0)} zh, {ebooks_report.get('enChapterCount', 0)} en, "
+        f"{ebooks_report.get('pairs', 0)} pairs, l2={ebooks_report.get('l2Enabled')})"
     )
 
 
@@ -314,16 +339,22 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path)
     parser.add_argument("template", choices=("journal", "topics", "reading"))
     parser.add_argument("--baseline-docs-routes", type=Path, default=None)
+    parser.add_argument("--require-full-parity", action="store_true")
     parser.add_argument("--write-meta", action="store_true")
     args = parser.parse_args()
 
     data = json.loads(args.report.read_text(encoding="utf-8"))
     if data.get("blogs"):
         verify_blogs(args.bundle, data["blogs"], args.template)
+        if args.require_full_parity:
+            zh_b = data["blogs"].get("articles", {}).get("zh", 0)
+            en_b = data["blogs"].get("articles", {}).get("en", 0)
+            if zh_b != en_b:
+                raise SystemExit(f"Blogs bilingual parity required: {zh_b} zh vs {en_b} en")
     if data.get("docs"):
-        verify_docs(args.bundle, data["docs"], args.baseline_docs_routes)
+        verify_docs(args.bundle, data["docs"], args.baseline_docs_routes, args.require_full_parity)
     if data.get("ebooks"):
-        verify_ebooks(args.bundle, data["ebooks"])
+        verify_ebooks(args.bundle, data["ebooks"], args.require_full_parity)
         verify_ebook_pdfs(args.bundle, data["ebooks"])
     verify_cf_quotas(args.bundle)
     fix_offline_search_indexes(args.bundle)

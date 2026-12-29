@@ -38,9 +38,14 @@ func TestParseIgnoreMarkdownAndMatching(t *testing.T) {
 			t.Errorf("expected %q to be published and indexed", p)
 		}
 	}
-	for _, p := range []string{"docs/01-console/AGENTS.md", "docs/02-accounts/SEO-AUDIT-REPORT-2026.md"} {
+	for _, p := range []string{"docs/01-console/AGENTS.md", "docs/02-accounts/SEO-AUDIT-REPORT-2026.md", "CN/docs/01-console/AGENTS.md", "EN/docs/02-accounts/SEO-AUDIT-REPORT-2026.md"} {
 		if !rules.IsNoindex(p) {
 			t.Errorf("expected %q to be noindex", p)
+		}
+	}
+	for _, p := range []string{"CN/docs/reference/10-tasks-archive/task1.md", "EN/content/00-global/xhs/post.md", "EN/content/02-iac-devops/foo-draft.md"} {
+		if !rules.IsExcluded(p) {
+			t.Errorf("expected %q to be excluded", p)
 		}
 	}
 }

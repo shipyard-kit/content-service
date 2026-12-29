@@ -118,7 +118,17 @@ def main() -> None:
         raise SystemExit("usage: ebooks_pdf.py KNOWLEDGE_REPO PAGES_BUNDLE")
     knowledge = Path(sys.argv[1]).resolve()
     bundle = Path(sys.argv[2]).resolve()
-    catalog = json.loads((knowledge / "ebooks" / "catalog.json").read_text(encoding="utf-8"))
+    catalog_path = knowledge / "CN" / "ebooks" / "catalog.json"
+    if not catalog_path.is_file():
+        catalog_path = knowledge / "ebooks" / "catalog.json"
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    en_titles: dict[str, str] = {}
+    en_catalog_path = knowledge / "EN" / "ebooks" / "catalog.json"
+    if en_catalog_path.is_file():
+        en_catalog = json.loads(en_catalog_path.read_text(encoding="utf-8"))
+        for item in en_catalog.get("books", []):
+            if item.get("slug") and item.get("title"):
+                en_titles[item["slug"]] = item["title"]
     release = catalog.get("release", {}).get("version") or catalog.get("source", {}).get("release", "")
     repository = catalog.get("source", {}).get("repository", "shipyard-kit/ebooks")
     books = catalog.get("books", [])
@@ -186,6 +196,8 @@ def main() -> None:
             "pdfCountInZip": pdf_count,
             "source": origin.split(":", 1)[0],
         }
+        if slug in en_titles:
+            entry["titleEn"] = en_titles[slug]
         if slug in PARTIAL_NOTES:
             entry["note"] = PARTIAL_NOTES[slug]
         elif pdf_count > 1:

@@ -548,8 +548,12 @@ func (s *Server) handleMoveArticle(_ context.Context, raw json.RawMessage) (any,
 
 	var navUpdated []string
 	if updateNav && oldURL != newURL {
+		navPaths := content.DocsNavPaths(s.cfg.KnowledgeDir)
 		for _, lang := range []string{"zh", "en"} {
-			navRel := path.Join("docs", "navigation."+lang+".yaml")
+			navRel := navPaths[lang]
+			if navRel == "" {
+				continue
+			}
 			navAbs, _, navErr := resolveSafeRepoPath(s.cfg.KnowledgeDir, navRel)
 			if navErr != nil {
 				continue
@@ -652,7 +656,7 @@ func (s *Server) handleUpdateNavigation(_ context.Context, raw json.RawMessage) 
 	if args.Lang != "zh" && args.Lang != "en" {
 		return nil, fmt.Errorf("lang must be 'zh' or 'en'")
 	}
-	navRel := path.Join("docs", "navigation."+args.Lang+".yaml")
+	navRel := content.DocsNavWritePath(s.cfg.KnowledgeDir, args.Lang)
 	navAbs, _, err := resolveSafeRepoPath(s.cfg.KnowledgeDir, navRel)
 	if err != nil {
 		return nil, err

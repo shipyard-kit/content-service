@@ -1,6 +1,9 @@
 {{ define "main" }}
-{{- $catalog := .Site.Data.ebooks.catalog -}}
 {{- $isEN := eq .Language.Lang "en" -}}
+{{- $catalog := .Site.Data.ebooks.catalog -}}
+{{- if and $isEN .Site.Data.ebooks.catalog_en -}}
+  {{- $catalog = .Site.Data.ebooks.catalog_en -}}
+{{- end -}}
 <main class="xworktech-ebooks-shelf">
   <header class="xworktech-blog-masthead">
     <div>
@@ -27,6 +30,7 @@
         {{ range $catalog.books }}
           {{- $slug := .slug -}}
           {{- $bookPage := $.Site.GetPage (printf "/%s" $slug) -}}
+          {{- $hasENChapters := and $isEN $bookPage (gt (len $bookPage.Pages) 0) -}}
           {{- $coverLight := "" -}}
           {{- $coverDark := "" -}}
           {{- with .cover -}}
@@ -51,7 +55,7 @@
           <article class="xworktech-ebook-card{{ if $lightURL }} xworktech-ebook-card--tiled{{ end }}">
             {{ if $lightURL }}
               {{- $coverHref := "" -}}
-              {{- if $bookPage }}{{ $coverHref = $bookPage.RelPermalink }}{{ else if $isEN }}{{ $coverHref = printf "/ebooks/%s/" $slug }}{{ end -}}
+              {{- if and $isEN $hasENChapters }}{{ $coverHref = $bookPage.RelPermalink }}{{ else if and (not $isEN) $bookPage }}{{ $coverHref = $bookPage.RelPermalink }}{{ else if $isEN }}{{ $coverHref = printf "/ebooks/%s/" $slug }}{{ end -}}
               {{ if $coverHref }}<a class="xworktech-ebook-cover" href="{{ $coverHref }}" tabindex="-1" aria-hidden="true">{{ else }}<span class="xworktech-ebook-cover">{{ end }}
                 <img class="xworktech-ebook-cover-light" src="{{ $lightURL }}" alt="{{ .title }}{{ if $isEN }} cover{{ else }} 封面{{ end }}" width="480" height="640" loading="lazy" decoding="async">
                 {{ with $darkURL }}<img class="xworktech-ebook-cover-dark" src="{{ . }}" alt="" width="480" height="640" loading="lazy" decoding="async">{{ end }}
@@ -61,7 +65,9 @@
               <div>
                 {{ with .version }}<span class="xworktech-ebooks-badge">{{ . }}</span>{{ end }}
                 <h3>
-                  {{ if $bookPage }}
+                  {{ if and $isEN $hasENChapters }}
+                    <a href="{{ $bookPage.RelPermalink }}">{{ .title }}</a>
+                  {{ else if and (not $isEN) $bookPage }}
                     <a href="{{ $bookPage.RelPermalink }}">{{ .title }}</a>
                   {{ else if $isEN }}
                     <a href="/ebooks/{{ $slug }}/">{{ .title }}</a>

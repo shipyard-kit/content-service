@@ -78,8 +78,8 @@ func main() {
 		}
 		summary.Docs = &report
 		summary.DocsPages = report.Pages
-		log.Printf("docs: %d collections, %d pages, %d assets",
-			report.Collections, report.PageCount, report.Assets)
+		log.Printf("docs: %d collections, %d pages (%d zh, %d en, %d pairs), %d assets",
+			report.Collections, report.PageCount, report.ZHPageCount, report.ENPageCount, report.Pairs, report.Assets)
 	}
 
 	if runEbooks {
@@ -90,8 +90,8 @@ func main() {
 		}
 		summary.EbooksRevision = report.EbooksRevision
 		summary.Ebooks = &report
-		log.Printf("ebooks: %d books, %d chapters, %d assets (l2=%v)",
-			report.BookCount, report.ChapterCount, report.Assets, report.L2Enabled)
+		log.Printf("ebooks: %d books (%d en), %d chapters (%d zh, %d en, %d pairs), %d assets (l2=%v)",
+			report.BookCount, report.ENBookCount, report.ChapterCount, report.ZHChapterCount, report.ENChapterCount, report.Pairs, report.Assets, report.L2Enabled)
 	}
 
 	data, err := json.MarshalIndent(summary, "", "  ")

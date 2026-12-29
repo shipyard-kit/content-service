@@ -67,7 +67,7 @@ params:
     theme_color_dark: "#a5c9ff"
     dark_mode: true
     compare: true
-    language_suggest: false
+    language_suggest: true
     version_banner: false
     section_index: cards
     reading_time: true
