@@ -155,9 +155,15 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 				colURL = "/en/" + col.Slug + "/"
 				routePrefix = "/docs/en/"
 			}
+			colTitle := col.Title
+			if lang == "en" {
+				if pretty, ok := docsCollectionTitlesEN[col.Slug]; ok {
+					colTitle = pretty
+				}
+			}
 			colMeta := map[string]any{
 				"type":           "docs",
-				"title":          col.Title,
+				"title":          colTitle,
 				"description":    colDesc,
 				"weight":         colWeight,
 				"url":            colURL,
@@ -193,17 +199,20 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			}
 		}
 
-		// Group versions by slug so we can emit both .zh.md and .en.md with shared translationKey.
+		// Group versions by normalized source key (under CN/EN) or slug so both
+		// .zh.md and .en.md pair cleanly even when a CN file keeps a legacy
+		// .zh-CN / -zh slug suffix in front matter.
 		type slugPair struct {
 			zh *content.DocPage
 			en *content.DocPage
 		}
-		bySlug := map[string]*slugPair{}
-		slugOrder := []string{}
+		byKey := map[string]*slugPair{}
+		keyOrder := []string{}
 		for _, ver := range col.Versions {
-			if _, ok := bySlug[ver.Slug]; !ok {
-				bySlug[ver.Slug] = &slugPair{}
-				slugOrder = append(slugOrder, ver.Slug)
+			pk := docPairKey(col.Slug, ver)
+			if _, ok := byKey[pk]; !ok {
+				byKey[pk] = &slugPair{}
+				keyOrder = append(keyOrder, pk)
 			}
 			l := ver.Language
 			if l != "en" {
@@ -212,22 +221,22 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 			if l == "en" {
 				if p, ok := snapshot.PagesByKey[content.PageKeyWithLang(col.Slug, "en", ver.Slug)]; ok {
 					cp := p
-					bySlug[ver.Slug].en = &cp
+					byKey[pk].en = &cp
 				}
 			} else {
 				if p, ok := snapshot.PagesByKey[content.PageKeyWithLang(col.Slug, "zh", ver.Slug)]; ok {
 					cp := p
-					bySlug[ver.Slug].zh = &cp
+					byKey[pk].zh = &cp
 				} else if p, ok := snapshot.PagesByKey[content.PageKey(col.Slug, ver.Slug)]; ok && p.Version.Language != "en" {
 					cp := p
-					bySlug[ver.Slug].zh = &cp
+					byKey[pk].zh = &cp
 				}
 			}
 		}
-		slices.Sort(slugOrder)
+		slices.Sort(keyOrder)
 
-		for verIdx, slug := range slugOrder {
-			pair := bySlug[slug]
+		for verIdx, pk := range keyOrder {
+			pair := byKey[pk]
 			if pair.zh != nil && pair.en != nil {
 				report.Pairs++
 			}
@@ -292,7 +301,7 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 					"date":           dateVal,
 					"tags":           preferred.Tags,
 					"url":            docURL,
-					"translationKey": col.Slug + "/" + preferred.Slug,
+					"translationKey": col.Slug + "/" + pk,
 				}
 				if preferred.Category != "" {
 					meta["categories"] = []string{preferred.Category}
@@ -302,13 +311,13 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 				}
 				// Internal repository metadata files and frontmatter/IGNORE.md noindex pages
 				// stay reachable but are marked noindex and dropped from the sitemap.
-				if preferred.Noindex || isInternalDocMetaPage(preferred.Slug, slug) {
+				if preferred.Noindex || isInternalDocMetaPage(preferred.Slug, pk) {
 					meta["noindex"] = true
 				}
 
 				body := prepareDocBody(repo, lang, out, page.Version, &report, assetMap)
 				// Sanitize filename to avoid Hugo leaf-bundle collisions (e.g. index.md / README.md).
-				safeSlug := sanitizeDocFilename(slug)
+				safeSlug := sanitizeDocFilename(preferred.Slug)
 				targetFile := path.Join("content", col.Slug, "doc-"+safeSlug+"."+lang+".md")
 				if err := writeMarkdown(out, targetFile, meta, body); err != nil {
 					return report, fmt.Errorf("write doc %s: %w", route, err)
@@ -323,6 +332,34 @@ func syncKnowledgeDocs(repo, out, baseURL string) (docsReport, error) {
 
 	_ = baseURL
 	return report, nil
+}
+
+func docPairKey(colSlug string, ver content.DocVersion) string {
+	src := filepath.ToSlash(ver.SourcePath)
+	for _, root := range []string{"CN/docs/", "EN/docs/"} {
+		prefix := root + colSlug + "/"
+		if strings.HasPrefix(src, prefix) {
+			rel := strings.TrimPrefix(src, prefix)
+			rel = strings.TrimSuffix(rel, path.Ext(rel))
+			rel = strings.TrimSuffix(rel, ".zh")
+			rel = strings.TrimSuffix(rel, ".en")
+			rel = strings.TrimSuffix(rel, "/README")
+			rel = strings.TrimSuffix(rel, "/index")
+			if rel == "README" || rel == "index" || rel == "" {
+				return "overview"
+			}
+			return rel
+		}
+	}
+	return ver.Slug
+}
+
+var docsCollectionTitlesEN = map[string]string{
+	"xworkmate":     "XWorkmate",
+	"xconnect":      "XConnect",
+	"xconnect-zero": "XConnect Zero",
+	"03-rag-server": "RAG Server",
+	"04-postgresql": "PostgreSQL",
 }
 
 func docAssetRelFromCandidate(repo, candidate string) (string, bool) {

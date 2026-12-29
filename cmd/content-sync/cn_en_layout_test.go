@@ -37,17 +37,29 @@ func TestSyncDocsCNENBilingualAndSidebarPreservesRealEN(t *testing.T) {
 	writeTestFile(t, repo, "CN/docs/xworkmate/install.md", "---\ntitle: 安装指南\n---\n# 安装指南\n\n中文步骤。")
 	writeTestFile(t, repo, "EN/docs/xworkmate/install.md", "---\ntitle: Installation Guide\n---\n# Installation Guide\n\nEnglish steps.")
 	// CN-only collection should still get a sidebar stub for EN without overwriting real EN collections.
-	writeTestFile(t, repo, "CN/docs/xconnect/README.md", "---\ntitle: XConnect 中文\n---\n# XConnect 中文\n\n仅中文。")
+	writeTestFile(t, repo, "CN/docs/xconnect-zero/README.md", "---\ntitle: XConnect Zero 中文\n---\n# XConnect Zero 中文\n\n仅中文。")
+
+	// Legacy-suffixed doc paired with clean EN doc shares translationKey while keeping distinct URLs.
+	writeTestFile(t, repo, "CN/docs/xconnect/docs/design.md", "---\ntitle: 设计文档\nslug: docs/design.zh-CN\n---\n# 设计文档\n\n中文设计。")
+	writeTestFile(t, repo, "EN/docs/xconnect/docs/design.md", "---\ntitle: Design Doc\n---\n# Design Doc\n\nEnglish design.")
 
 	report, err := syncKnowledgeDocs(repo, out, "https://xworktech.com")
 	if err != nil {
 		t.Fatalf("syncKnowledgeDocs failed: %v", err)
 	}
-	if report.ZHPageCount != 3 || report.ENPageCount != 2 || report.Pairs != 2 {
+	if report.ZHPageCount != 4 || report.ENPageCount != 3 || report.Pairs != 3 {
 		t.Fatalf("unexpected bilingual docs report: %+v", report)
 	}
 	if report.Pages["/docs/xworkmate/install"] != "安装指南" || report.Pages["/docs/en/xworkmate/install"] != "Installation Guide" {
 		t.Fatalf("missing paired routes in report: %+v", report.Pages)
+	}
+	if report.Pages["/docs/xconnect/docs/design.zh-CN"] != "设计文档" || report.Pages["/docs/en/xconnect/docs/design"] != "Design Doc" {
+		t.Fatalf("missing legacy .zh-CN paired doc routes: %+v", report.Pages)
+	}
+	zhDesign := readGenerated(t, out, "content/products/xconnect/doc-docs--design.zh-CN.zh.md")
+	enDesign := readGenerated(t, out, "content/products/xconnect/doc-docs--design.en.md")
+	if !strings.Contains(zhDesign, "translationKey: xconnect/docs/design") || !strings.Contains(enDesign, "translationKey: xconnect/docs/design") {
+		t.Errorf("expected shared translationKey for .zh-CN doc pair:\nZH:\n%s\nEN:\n%s", zhDesign, enDesign)
 	}
 
 	// Real EN collection index must be preserved (not replaced by stub).
@@ -69,9 +81,9 @@ func TestSyncDocsCNENBilingualAndSidebarPreservesRealEN(t *testing.T) {
 	}
 
 	// CN-only collection gets a lightweight EN sidebar stub without explicit url.
-	xconnEN := readGenerated(t, out, "content/products/xconnect/_index.en.md")
-	if strings.Contains(xconnEN, "\nurl:") {
-		t.Errorf("EN stub index must not set url:\n%s", xconnEN)
+	xzEN := readGenerated(t, out, "content/products/xconnect-zero/_index.en.md")
+	if strings.Contains(xzEN, "\nurl:") {
+		t.Errorf("EN stub index must not set url:\n%s", xzEN)
 	}
 
 	// EN home title from EN/docs/index.md should be preserved.
@@ -87,12 +99,15 @@ func TestSyncBlogsCNENPreservesLiveURLsAndSharedMedia(t *testing.T) {
 
 	writeTestFile(t, repo, "LICENSE", "license\n")
 	writeTestFile(t, repo, "CN/content/00-global/assets/cover.webp", "RIFF-WEBP")
-	// Paired article: emits .zh/ and .en/ preserving live URLs!
-	writeTestFile(t, repo, "CN/content/00-global/paired.md", "---\ntitle: 双语文章\ndate: 2026-12-01\ncover: /content/00-global/assets/cover.webp\n---\n\n# 双语文章\n\n中文正文内容。")
+	// Case 1: Wave-1 paired blog with legacy_suffix: zh -> .zh/ and .en/.
+	writeTestFile(t, repo, "CN/content/00-global/paired.md", "---\ntitle: 双语文章\ndate: 2026-12-01\nlegacy_suffix: zh\ncover: /content/00-global/assets/cover.webp\n---\n\n# 双语文章\n\n中文正文内容。")
 	writeTestFile(t, repo, "EN/content/00-global/paired.md", "---\ntitle: Bilingual Post\ndate: 2026-12-01\ncover: /content/00-global/assets/cover.webp\n---\n\n# Bilingual Post\n\nEnglish body content.")
-	// Unpaired article with legacy_suffix: zh preserves .zh/ route!
+	// Case 2: Wave-2 translation of a plain CN blog (no legacy_suffix) -> ZH stays plain, EN gets .en/.
+	writeTestFile(t, repo, "CN/content/00-global/plain-paired.md", "---\ntitle: 无后缀双语文章\ndate: 2026-12-01\n---\n\n# 无后缀双语文章\n\n中文正文内容。")
+	writeTestFile(t, repo, "EN/content/00-global/plain-paired.md", "---\ntitle: Plain Bilingual Post\ndate: 2026-12-01\n---\n\n# Plain Bilingual Post\n\nEnglish body content.")
+	// Case 3: Unpaired article with legacy_suffix: zh preserves .zh/ route!
 	writeTestFile(t, repo, "CN/content/01-id-security/vault.md", "---\ntitle: Vault 指南\ndate: 2026-12-02\nlegacy_suffix: zh\n---\n\n# Vault 指南\n\n仅中文正文。")
-	// Originally untagged article keeps clean route without suffix.
+	// Case 4: Originally untagged article keeps clean route without suffix.
 	writeTestFile(t, repo, "CN/content/00-global/untagged.md", "---\ntitle: 无后缀文章\ndate: 2026-12-03\n---\n\n# 无后缀文章\n\n正文。")
 	// Frozen website dir must be skipped.
 	writeTestFile(t, repo, "content/website/homepage/zh/marketing.md", "---\ntitle: Website\n---\n# Website\n")
@@ -102,7 +117,7 @@ func TestSyncBlogsCNENPreservesLiveURLsAndSharedMedia(t *testing.T) {
 	if err != nil {
 		t.Fatalf("syncKnowledgeBlogs failed: %v", err)
 	}
-	if report.Pairs != 1 || report.Articles["zh"] != 3 || report.Articles["en"] != 1 {
+	if report.Pairs != 2 || report.Articles["zh"] != 4 || report.Articles["en"] != 2 {
 		t.Fatalf("unexpected blogs report: %+v", report)
 	}
 	if report.Pages["CN/content/00-global/paired.md"] != "/blogs/00-global/paired.zh/" {
@@ -110,6 +125,17 @@ func TestSyncBlogsCNENPreservesLiveURLsAndSharedMedia(t *testing.T) {
 	}
 	if report.Pages["EN/content/00-global/paired.md"] != "/blogs/00-global/paired.en/" {
 		t.Errorf("paired en route = %q", report.Pages["EN/content/00-global/paired.md"])
+	}
+	if report.Pages["CN/content/00-global/plain-paired.md"] != "/blogs/00-global/plain-paired/" {
+		t.Errorf("plain paired zh route must stay plain without .zh, got %q", report.Pages["CN/content/00-global/plain-paired.md"])
+	}
+	if report.Pages["EN/content/00-global/plain-paired.md"] != "/blogs/00-global/plain-paired.en/" {
+		t.Errorf("plain paired en route = %q", report.Pages["EN/content/00-global/plain-paired.md"])
+	}
+	plainZH := readGenerated(t, out, "content/00-global/article-plain-paired.zh.md")
+	plainEN := readGenerated(t, out, "content/00-global/article-plain-paired.en.md")
+	if !strings.Contains(plainZH, "translationKey: 00-global/plain-paired") || !strings.Contains(plainEN, "translationKey: 00-global/plain-paired") {
+		t.Errorf("plain paired blog missing shared translationKey:\nZH:\n%s\nEN:\n%s", plainZH, plainEN)
 	}
 	if report.Pages["CN/content/01-id-security/vault.md"] != "/blogs/01-id-security/vault.zh/" {
 		t.Errorf("legacy_suffix zh route = %q", report.Pages["CN/content/01-id-security/vault.md"])

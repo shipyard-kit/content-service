@@ -153,7 +153,7 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 				} else {
 					post.route = blogPath(path.Join(slugDir, post.explicitSlug))
 				}
-			} else if post.hadLangSuffix || len(variants) == 2 {
+			} else if post.hadLangSuffix || (lang == "en" && len(variants) == 2) {
 				post.route = blogPath(post.stem + "." + lang)
 			} else {
 				post.route = blogPath(post.stem)
