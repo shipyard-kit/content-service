@@ -67,8 +67,12 @@ jobs:
       - name: Fetch pinned shipyard-kit/ebooks source for L2 online reading
         run: |
           set -euo pipefail
-          EBOOKS_COMMIT="$(python3 -c 'import json; print(json.load(open("knowledge/ebooks/catalog.json"))["source"]["commit"])')"
-          EBOOKS_REPO="$(python3 -c 'import json; print(json.load(open("knowledge/ebooks/catalog.json"))["source"]["repository"])')"
+          CATALOG="knowledge/CN/ebooks/catalog.json"
+          if [[ ! -f "$CATALOG" ]]; then
+            CATALOG="knowledge/ebooks/catalog.json"
+          fi
+          EBOOKS_COMMIT="$(python3 -c "import json; print(json.load(open('$CATALOG'))['source']['commit'])")"
+          EBOOKS_REPO="$(python3 -c "import json; print(json.load(open('$CATALOG'))['source']['repository'])")"
           [[ "$EBOOKS_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           git init ./ebooks-src
           git -C ./ebooks-src remote add origin "https://github.com/${EBOOKS_REPO}.git"

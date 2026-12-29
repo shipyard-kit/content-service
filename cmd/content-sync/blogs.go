@@ -50,6 +50,10 @@ var columns = []column{
 
 type article struct {
 	file, stem, lang, route string
+	hasLangRoot             bool
+	hadLangSuffix           bool
+	legacySuffix            string
+	explicitSlug            string
 	body                    []byte
 	meta                    map[string]any
 }
@@ -74,48 +78,53 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 	files := os.DirFS(repo)
 	articles := map[string]*article{}
 	translations := map[string]map[string]*article{}
-	err = fs.WalkDir(files, "content", func(file string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if file == "content/website" && entry.IsDir() {
-			return fs.SkipDir
-		}
-		if !entry.Type().IsRegular() || !strings.EqualFold(path.Ext(file), ".md") {
+	roots := content.ContentRoots(repo, "content")
+	for _, lr := range roots {
+		err = fs.WalkDir(files, lr.RelDir, func(file string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			_, subRel, _ := content.SplitLangRoot(file)
+			if (subRel == "content/website" || file == "content/website") && entry.IsDir() {
+				return fs.SkipDir
+			}
+			if !entry.Type().IsRegular() || !strings.EqualFold(path.Ext(file), ".md") {
+				return nil
+			}
+			if isExcludedBlogFile(file) || ignoreRules.IsExcluded(file) {
+				return nil
+			}
+			raw, err := fs.ReadFile(files, file)
+			if err != nil {
+				return err
+			}
+			post, skip, err := readArticle(file, raw)
+			if err != nil {
+				return err
+			}
+			if skip {
+				return nil
+			}
+			if ignoreRules.IsNoindex(file) {
+				post.meta["noindex"] = true
+			}
+			if translations[post.stem] == nil {
+				translations[post.stem] = map[string]*article{}
+			}
+			if previous := translations[post.stem][post.lang]; previous != nil {
+				return fmt.Errorf("duplicate %s article %s and %s", post.lang, previous.file, file)
+			}
+			translations[post.stem][post.lang] = post
+			articles[file] = post
 			return nil
-		}
-		if isExcludedBlogFile(file) || ignoreRules.IsExcluded(file) {
-			return nil
-		}
-		raw, err := fs.ReadFile(files, file)
+		})
 		if err != nil {
-			return err
+			return report, err
 		}
-		post, skip, err := readArticle(file, raw)
-		if err != nil {
-			return err
-		}
-		if skip {
-			return nil
-		}
-		if ignoreRules.IsNoindex(file) {
-			post.meta["noindex"] = true
-		}
-		if translations[post.stem] == nil {
-			translations[post.stem] = map[string]*article{}
-		}
-		if previous := translations[post.stem][post.lang]; previous != nil {
-			return fmt.Errorf("duplicate %s article %s and %s", post.lang, previous.file, file)
-		}
-		translations[post.stem][post.lang] = post
-		articles[file] = post
-		return nil
-	})
-	if err != nil {
-		return report, err
 	}
 
 	columnLanguages := map[string]map[string]int{}
+	pageByRel := map[string]string{}
 	for stem, variants := range translations {
 		column, _, _ := strings.Cut(stem, "/")
 		if columnLanguages[column] == nil {
@@ -125,13 +134,46 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 			report.Pairs++
 		}
 		for lang, post := range variants {
-			// The Go public route uses the complete source slug. OINK keeps it
-			// canonical even for English pages so Go can serve the same request.
-			legacySlug := strings.TrimSuffix(strings.TrimPrefix(post.file, "content/"), path.Ext(post.file))
-			post.route = blogPath(legacySlug)
+			// Preserve exact live URLs so zero 404s occur during CN/EN migration:
+			// 1. Legacy flat content/ files keep their exact filename slug.
+			// 2. CN/EN files with explicit legacy_suffix (e.g. unpaired *.zh.md) keep it.
+			// 3. CN/EN files that retained a .zh/.en suffix or are paired keep .zh/.en.
+			// 4. CN/EN files with explicit slug keep that slug.
+			// 5. Otherwise clean stem route.
+			if !post.hasLangRoot {
+				_, subRel, _ := content.SplitLangRoot(post.file)
+				legacySlug := strings.TrimSuffix(strings.TrimPrefix(subRel, "content/"), path.Ext(subRel))
+				post.route = blogPath(legacySlug)
+			} else if post.legacySuffix != "" {
+				post.route = blogPath(post.stem + "." + post.legacySuffix)
+			} else if post.explicitSlug != "" {
+				slugDir := path.Dir(post.stem)
+				if slugDir == "." {
+					post.route = blogPath(post.explicitSlug)
+				} else {
+					post.route = blogPath(path.Join(slugDir, post.explicitSlug))
+				}
+			} else if post.hadLangSuffix || (lang == "en" && len(variants) == 2) {
+				post.route = blogPath(post.stem + "." + lang)
+			} else {
+				post.route = blogPath(post.stem)
+			}
 			report.Articles[lang]++
 			columnLanguages[column][lang]++
 			report.Pages[post.file] = post.route
+			pageByRel[post.file] = post.route
+			_, subRel, _ := content.SplitLangRoot(post.file)
+			if subRel != "" {
+				if _, exists := pageByRel[subRel]; !exists || lang == "zh" {
+					pageByRel[subRel] = post.route
+				}
+				// Also allow links targeting legacy .zh.md/.en.md names.
+				subNoExt := strings.TrimSuffix(subRel, path.Ext(subRel))
+				suffixed := subNoExt + "." + lang + path.Ext(subRel)
+				if _, exists := pageByRel[suffixed]; !exists {
+					pageByRel[suffixed] = post.route
+				}
+			}
 		}
 		if preferred := variants["zh"]; preferred != nil && blogPath(stem) != preferred.route {
 			report.Legacy[blogPath(stem)] = preferred.route
@@ -152,7 +194,7 @@ func syncKnowledgeBlogs(repo, out string) (buildReport, error) {
 			return report, err
 		}
 	}
-	sync := sourceLinks{files: files, out: out, report: &report, assets: map[string]bool{}}
+	sync := sourceLinks{files: files, out: out, report: &report, assets: map[string]bool{}, pageByRel: pageByRel}
 	for _, file := range sortedKeys(articles) {
 		post := articles[file]
 		if _, exists := post.meta["date"]; !exists {
@@ -220,8 +262,12 @@ var filenameDate = regexp.MustCompile(`^(20[0-9]{2})(?:-([0-9]{2})-([0-9]{2}))?[
 var wordSpace = regexp.MustCompile(`[-_]+`)
 
 func isExcludedBlogFile(file string) bool {
-	lower := strings.ToLower(file)
-	base := strings.ToLower(path.Base(file))
+	_, subRel, _ := content.SplitLangRoot(file)
+	if subRel == "" {
+		subRel = file
+	}
+	lower := strings.ToLower(subRel)
+	base := strings.ToLower(path.Base(subRel))
 	stem := strings.TrimSuffix(base, ".md")
 	stem = strings.TrimSuffix(stem, ".zh")
 	stem = strings.TrimSuffix(stem, ".en")
@@ -327,14 +373,20 @@ func isNonCoreBlogBody(body string) bool {
 }
 
 func readArticle(file string, raw []byte) (*article, bool, error) {
-	stem := strings.TrimSuffix(strings.TrimPrefix(file, "content/"), path.Ext(file))
+	rootLang, subRel, hasLangRoot := content.SplitLangRoot(file)
+	stem := strings.TrimSuffix(strings.TrimPrefix(subRel, "content/"), path.Ext(subRel))
 	var lang string
+	hadLangSuffix := false
 	for _, code := range []string{"zh", "en"} {
 		if strings.HasSuffix(stem, "."+code) {
 			stem = strings.TrimSuffix(stem, "."+code)
 			lang = code
+			hadLangSuffix = true
 			break
 		}
+	}
+	if hasLangRoot && rootLang != "" {
+		lang = rootLang
 	}
 	source, body, err := splitFrontMatter(raw)
 	if err != nil {
@@ -420,7 +472,33 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 			body = bytes.TrimLeft(rest, "\r\n")
 		}
 	}
-	return &article{file: file, stem: stem, lang: lang, body: body, meta: meta}, false, nil
+	legacySuffix := ""
+	if ls, ok := source["legacy_suffix"].(string); ok {
+		ls = strings.ToLower(strings.TrimSpace(ls))
+		if ls == "zh" || ls == "en" {
+			legacySuffix = ls
+		}
+	}
+	explicitSlug := ""
+	if s, ok := source["slug"].(string); ok {
+		s = strings.Trim(strings.TrimSpace(s), "/")
+		// Only honor explicit slug when it preserves a legacy language suffix
+		// so existing un-suffixed blog routes are never accidentally broken.
+		if strings.HasSuffix(s, ".zh") || strings.HasSuffix(s, ".en") {
+			explicitSlug = s
+		}
+	}
+	return &article{
+		file:          file,
+		stem:          stem,
+		lang:          lang,
+		hasLangRoot:   hasLangRoot,
+		hadLangSuffix: hadLangSuffix,
+		legacySuffix:  legacySuffix,
+		explicitSlug:  explicitSlug,
+		body:          body,
+		meta:          meta,
+	}, false, nil
 }
 
 var legacyScalar = regexp.MustCompile(`(?m)^(?:title|description|author): [^\n]+$`)
@@ -545,7 +623,17 @@ func detectLanguage(body string) string {
 }
 
 func gitDates(repo string) (map[string]string, error) {
-	data, err := exec.Command("git", "-C", repo, "-c", "core.quotePath=false", "log", "--diff-filter=AM", "--no-renames", "--format=%x00%aI", "--name-only", "--", "content").Output()
+	pathspecs := []string{}
+	for _, rel := range []string{"CN/content", "EN/content", "content"} {
+		if info, err := os.Stat(filepath.Join(repo, filepath.FromSlash(rel))); err == nil && info.IsDir() {
+			pathspecs = append(pathspecs, rel)
+		}
+	}
+	if len(pathspecs) == 0 {
+		return map[string]string{}, nil
+	}
+	args := append([]string{"-C", repo, "-c", "core.quotePath=false", "log", "--diff-filter=AM", "--no-renames", "--format=%x00%aI", "--name-only", "--"}, pathspecs...)
+	data, err := exec.Command("git", args...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("read knowledge history: %w", err)
 	}
@@ -559,7 +647,7 @@ func gitDates(repo string) (map[string]string, error) {
 			continue
 		}
 		for _, file := range lines[1:] {
-			if strings.HasPrefix(file, "content/") {
+			if strings.HasPrefix(file, "CN/content/") || strings.HasPrefix(file, "EN/content/") || strings.HasPrefix(file, "content/") {
 				// git log visits older commits last. Prefer the earliest recorded date.
 				dates[file] = lines[0]
 			}

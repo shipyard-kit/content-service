@@ -67,7 +67,7 @@ check_markdown_negotiation() {
 health="$(curl -fsS --retry 8 --retry-delay 3 --retry-all-errors --max-time 15 "$worker/healthz")"
 grep -q '"runtime":"cloudflare-worker"' <<<"$health"
 for origin in "$worker" https://xworktech.com; do
-  for route in /docs/ /docs/index.md /docs/llms.txt /docs/sitemap.xml /docs/navigation.json /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt /ebooks/ /ebooks/index.md /ebooks/llms.txt /ebooks/sitemap.xml /ebooks/it-history/ /ebooks/it-history/index.md "$history" "$bilingual" "${bilingual}index.md"; do
+  for route in /docs/ /docs/index.md /docs/llms.txt /docs/sitemap.xml /docs/navigation.json /docs/en/ /docs/en/index.md /docs/en/llms.txt /docs/en/navigation.json /blogs/ /blogs/sitemap.xml /blogs/en/ /blogs/llms.txt /ebooks/ /ebooks/index.md /ebooks/llms.txt /ebooks/sitemap.xml /ebooks/en/ /ebooks/en/index.md /ebooks/en/llms.txt /ebooks/en/navigation.json /ebooks/it-history/ /ebooks/it-history/index.md "$history" "$bilingual" "${bilingual}index.md"; do
     edge_headers "$origin$route"
   done
   for route in /docs/ /blogs/ /ebooks/ "$bilingual"; do

@@ -71,8 +71,8 @@ func (i *Indexer) Build() (*Snapshot, error) {
 // unchanged across reloads.
 func (i *Indexer) buildSourceHashes() (map[string]string, string, error) {
 	hashes := make(map[string]string)
-	for _, rootName := range []string{"docs", "content"} {
-		root := filepath.Join(i.RepoPath, rootName)
+	for _, rootName := range []string{"CN/docs", "EN/docs", "CN/content", "EN/content", "docs", "content"} {
+		root := filepath.Join(i.RepoPath, filepath.FromSlash(rootName))
 		if _, err := os.Stat(root); os.IsNotExist(err) {
 			continue
 		} else if err != nil {
@@ -124,13 +124,9 @@ func isHashableSource(path string) bool {
 
 func (i *Indexer) buildDocsNavigation() (map[string]DocsNavigation, error) {
 	result := map[string]DocsNavigation{}
-	files := map[string]string{
-		"zh":      filepath.Join(i.RepoPath, "docs", "navigation.zh.yaml"),
-		"en":      filepath.Join(i.RepoPath, "docs", "navigation.en.yaml"),
-		"default": filepath.Join(i.RepoPath, "docs", "navigation.yaml"),
-	}
-	for lang, path := range files {
-		raw, err := os.ReadFile(path)
+	files := DocsNavPaths(i.RepoPath)
+	for lang, rel := range files {
+		raw, err := os.ReadFile(filepath.Join(i.RepoPath, filepath.FromSlash(rel)))
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -148,25 +144,28 @@ func (i *Indexer) buildDocsNavigation() (map[string]DocsNavigation, error) {
 
 func (i *Indexer) buildDocsHome() map[string]DocsHome {
 	result := map[string]DocsHome{}
-	files := map[string]string{
-		"zh":      filepath.Join(i.RepoPath, "docs", "zh", "README.md"),
-		"en":      filepath.Join(i.RepoPath, "docs", "en", "README.md"),
-		"default": filepath.Join(i.RepoPath, "docs", "index.md"),
+	candidates := map[string][]string{
+		"zh":      {"CN/docs/index.md", "CN/docs/README.md", "docs/zh/README.md"},
+		"en":      {"EN/docs/index.md", "EN/docs/README.md", "docs/en/README.md"},
+		"default": {"CN/docs/index.md", "docs/index.md"},
 	}
-	for lang, path := range files {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		meta, body := parseFrontmatter(string(content))
-		html, _, title, excerpt, renderErr := render.RenderMarkdown(body)
-		if renderErr != nil {
-			continue
-		}
-		result[lang] = DocsHome{
-			Title:       pickString(meta, "title", title, "Documentation"),
-			Description: pickString(meta, "description", excerpt, ""),
-			HTML:        html,
+	for lang, rels := range candidates {
+		for _, rel := range rels {
+			content, err := os.ReadFile(filepath.Join(i.RepoPath, filepath.FromSlash(rel)))
+			if err != nil {
+				continue
+			}
+			meta, body := parseFrontmatter(string(content))
+			html, _, title, excerpt, renderErr := render.RenderMarkdown(body)
+			if renderErr != nil {
+				continue
+			}
+			result[lang] = DocsHome{
+				Title:       pickString(meta, "title", title, "Documentation"),
+				Description: pickString(meta, "description", excerpt, ""),
+				HTML:        html,
+			}
+			break
 		}
 	}
 	if _, ok := result["default"]; !ok {
@@ -176,98 +175,110 @@ func (i *Indexer) buildDocsHome() map[string]DocsHome {
 }
 
 func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
-	root := filepath.Join(i.RepoPath, "docs")
-	if _, err := os.Stat(root); os.IsNotExist(err) {
+	roots := ContentRoots(i.RepoPath, "docs")
+	if len(roots) == 0 {
 		return []DocCollection{}, map[string]DocPage{}, nil
-	} else if err != nil {
-		return nil, nil, err
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read docs root: %w", err)
 	}
 	ignoreRules := LoadIgnoreRules(i.RepoPath)
-	collections := make([]DocCollection, 0)
+	colMap := make(map[string]*DocCollection)
 	pages := make(map[string]DocPage)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
+	for _, lr := range roots {
+		root := filepath.Join(i.RepoPath, filepath.FromSlash(lr.RelDir))
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read docs root %s: %w", lr.RelDir, err)
 		}
-		name := entry.Name()
-		if name == "zh" || name == "en" || strings.HasPrefix(name, ".") {
-			continue
-		}
-		collectionPath := filepath.Join(root, name)
-		versions := make([]DocVersion, 0)
-		err = filepath.WalkDir(collectionPath, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
 			}
-			relToCol, _ := filepath.Rel(collectionPath, path)
-			relSlash := filepath.ToSlash(relToCol)
-			if d.IsDir() {
-				if relSlash != "." && isExcludedDocDir(d.Name()) {
-					return filepath.SkipDir
+			name := entry.Name()
+			if name == "zh" || name == "en" || strings.HasPrefix(name, ".") {
+				continue
+			}
+			collectionPath := filepath.Join(root, name)
+			versions := make([]DocVersion, 0)
+			err = filepath.WalkDir(collectionPath, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				relToCol, _ := filepath.Rel(collectionPath, path)
+				relSlash := filepath.ToSlash(relToCol)
+				if d.IsDir() {
+					if relSlash != "." && isExcludedDocDir(d.Name()) {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if !isMarkdown(path) {
+					return nil
+				}
+				repoRel, _ := filepath.Rel(i.RepoPath, path)
+				repoRelSlash := filepath.ToSlash(repoRel)
+				if isExcludedDocFile(relSlash) || ignoreRules.IsExcluded(repoRelSlash) {
+					return nil
+				}
+				version, page, skip, buildErr := buildDocVersion(i.RepoPath, lr.RelDir, lr.Lang, name, path)
+				if buildErr == nil && !skip && ignoreRules.IsNoindex(repoRelSlash) {
+					version.Noindex = true
+					page.Version.Noindex = true
+				}
+				if buildErr != nil {
+					return buildErr
+				}
+				if skip {
+					return nil
+				}
+				versions = append(versions, version)
+				if version.Language != "" {
+					lkey := pageKeyWithLang(name, version.Language, version.Slug)
+					if existing, exists := pages[lkey]; !exists || preferDocPage(page, existing) {
+						pages[lkey] = page
+					}
+				}
+				key := pageKey(name, version.Slug)
+				if existing, exists := pages[key]; !exists || preferDocPage(page, existing) {
+					pages[key] = page
 				}
 				return nil
+			})
+			if err != nil {
+				return nil, nil, err
 			}
-			if !isMarkdown(path) {
-				return nil
+			if len(versions) == 0 {
+				continue
 			}
-			repoRel, _ := filepath.Rel(i.RepoPath, path)
-			repoRelSlash := filepath.ToSlash(repoRel)
-			if isExcludedDocFile(relSlash) || ignoreRules.IsExcluded(repoRelSlash) {
-				return nil
+			col, exists := colMap[name]
+			if !exists {
+				col = &DocCollection{
+					Slug:  name,
+					Title: humanize(strings.TrimPrefix(name, "0")),
+				}
+				colMap[name] = col
 			}
-			version, page, skip, buildErr := buildDocVersion(root, name, path)
-			if buildErr == nil && !skip && ignoreRules.IsNoindex(repoRelSlash) {
-				version.Noindex = true
-				page.Version.Noindex = true
-			}
-			if buildErr != nil {
-				return buildErr
-			}
-			if skip {
-				return nil
-			}
-			versions = append(versions, version)
-			if version.Language != "" {
-				pages[pageKeyWithLang(name, version.Language, version.Slug)] = page
-			}
-			key := pageKey(name, version.Slug)
-			if existing, exists := pages[key]; !exists || preferDocPage(page, existing) {
-				pages[key] = page
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, nil, err
+			col.Versions = append(col.Versions, versions...)
 		}
-		if len(versions) == 0 {
-			continue
-		}
-		sortDocVersions(versions)
-		primary := versions[0]
+	}
+	collections := make([]DocCollection, 0, len(colMap))
+	for _, col := range colMap {
+		sortDocVersions(col.Versions)
+		primary := col.Versions[0]
 		defaultSlug := primary.Slug
-		for _, version := range versions {
+		for _, version := range col.Versions {
 			if version.Slug == "overview" {
 				defaultSlug = version.Slug
 				primary = version
 				break
 			}
 		}
-		if preferred, ok := pages[pageKey(name, defaultSlug)]; ok {
+		if preferred, ok := pages[pageKey(col.Slug, defaultSlug)]; ok {
 			primary = preferred.Version
 		}
-		collections = append(collections, DocCollection{
-			Slug:               name,
-			Title:              humanize(strings.TrimPrefix(name, "0")),
-			Description:        primary.Description,
-			UpdatedAt:          primary.UpdatedAt,
-			Tags:               CollectTags(versions),
-			Versions:           versions,
-			DefaultVersionSlug: defaultSlug,
-		})
+		col.Description = primary.Description
+		col.UpdatedAt = primary.UpdatedAt
+		col.Tags = CollectTags(col.Versions)
+		col.DefaultVersionSlug = defaultSlug
+		collections = append(collections, *col)
 	}
 	slices.SortFunc(collections, func(a, b DocCollection) int {
 		return strings.Compare(a.Slug, b.Slug)
@@ -275,52 +286,72 @@ func (i *Indexer) buildDocs() ([]DocCollection, map[string]DocPage, error) {
 	for idx := range collections {
 		collection := collections[idx]
 		for _, version := range collection.Versions {
-			page := pages[pageKey(collection.Slug, version.Slug)]
-			page.Collection = collection
-			pages[pageKey(collection.Slug, version.Slug)] = page
+			if page, ok := pages[pageKey(collection.Slug, version.Slug)]; ok {
+				page.Collection = collection
+				pages[pageKey(collection.Slug, version.Slug)] = page
+			}
+			if version.Language != "" {
+				lkey := pageKeyWithLang(collection.Slug, version.Language, version.Slug)
+				if page, ok := pages[lkey]; ok {
+					page.Collection = collection
+					pages[lkey] = page
+				}
+			}
 		}
 	}
 	return collections, pages, nil
 }
 
 func (i *Indexer) buildBlogs() ([]BlogPost, map[string]BlogPost, []BlogCategory, error) {
-	root := filepath.Join(i.RepoPath, "content")
-	if _, err := os.Stat(root); os.IsNotExist(err) {
+	roots := ContentRoots(i.RepoPath, "content")
+	if len(roots) == 0 {
 		return []BlogPost{}, map[string]BlogPost{}, []BlogCategory{}, nil
-	} else if err != nil {
-		return nil, nil, nil, err
 	}
 	posts := make([]BlogPost, 0)
 	postMap := make(map[string]BlogPost)
-	categoryMap, err := discoverBlogCategories(root)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() || !isMarkdown(path) {
-			return nil
-		}
-		relative, _ := filepath.Rel(root, path)
-		relSlash := filepath.ToSlash(relative)
-		if strings.HasPrefix(relSlash, "website/") || relSlash == "website" {
-			return nil
-		}
-		post, err := buildBlogPost(root, path)
+	categoryMap := make(map[string]BlogCategory)
+	for _, lr := range roots {
+		root := filepath.Join(i.RepoPath, filepath.FromSlash(lr.RelDir))
+		cats, err := discoverBlogCategories(root)
 		if err != nil {
-			return err
+			return nil, nil, nil, err
 		}
-		posts = append(posts, post)
-		postMap[post.Slug] = post
-		if post.Category != nil {
-			categoryMap[post.Category.Key] = *post.Category
+		for k, v := range cats {
+			if _, exists := categoryMap[k]; !exists {
+				categoryMap[k] = v
+			}
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, nil, nil, err
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() || !isMarkdown(path) {
+				return nil
+			}
+			relative, _ := filepath.Rel(root, path)
+			relSlash := filepath.ToSlash(relative)
+			if strings.HasPrefix(relSlash, "website/") || relSlash == "website" {
+				return nil
+			}
+			post, err := buildBlogPost(lr.RelDir, lr.Lang, root, path)
+			if err != nil {
+				return err
+			}
+			posts = append(posts, post)
+			if post.Language != "" {
+				postMap[post.Slug+":"+post.Language] = post
+			}
+			if existing, exists := postMap[post.Slug]; !exists || (existing.Language != "zh" && post.Language == "zh") {
+				postMap[post.Slug] = post
+			}
+			if post.Category != nil {
+				categoryMap[post.Category.Key] = *post.Category
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	slices.SortFunc(posts, func(a, b BlogPost) int {
 		return strings.Compare(b.Date, a.Date)
@@ -490,7 +521,8 @@ func (i *Indexer) buildWebsiteHomepage() map[string]map[string]any {
 	return result
 }
 
-func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, DocPage, bool, error) {
+func buildDocVersion(repoPath, rootRelDir, rootLang, collection, absolutePath string) (DocVersion, DocPage, bool, error) {
+	docsRoot := filepath.Join(repoPath, filepath.FromSlash(rootRelDir))
 	raw, err := os.ReadFile(absolutePath)
 	if err != nil {
 		return DocVersion{}, DocPage{}, false, err
@@ -504,14 +536,29 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 		return DocVersion{}, DocPage{}, true, nil
 	}
 	html, toc, title, excerpt, err := render.RenderMarkdownWithLinks(body, func(destination string) string {
-		return resolveDocLink(docsRoot, absolutePath, destination)
+		return resolveDocLink(docsRoot, rootLang, absolutePath, destination)
 	})
 	if err != nil {
 		return DocVersion{}, DocPage{}, false, err
 	}
 	relative, _ := filepath.Rel(filepath.Join(docsRoot, collection), absolutePath)
 	slug := pickString(meta, "slug", docSlug(relative), "overview")
-	language := pickString(meta, "lang", "", "")
+	language := rootLang
+	if language == "" {
+		language = pickString(meta, "lang", "", "")
+		if language == "" {
+			lower := strings.ToLower(absolutePath)
+			if strings.HasSuffix(lower, ".en.md") || strings.HasSuffix(lower, ".en.mdx") {
+				language = "en"
+			} else if strings.HasSuffix(lower, ".zh.md") || strings.HasSuffix(lower, ".zh.mdx") {
+				language = "zh"
+			}
+		}
+	}
+	urlPrefix := "/docs"
+	if rootLang == "en" {
+		urlPrefix = "/docs/en"
+	}
 	version := DocVersion{
 		Slug:        slug,
 		Label:       pickString(meta, "version", filepath.Base(slug), "latest"),
@@ -522,7 +569,7 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 		Tags:        stringSlice(meta["tags"]),
 		Markdown:    body,
 		Plaintext:   render.ToPlaintext(body),
-		SourcePath:  filepath.ToSlash(filepath.Join("docs", collection, relative)),
+		SourcePath:  filepath.ToSlash(filepath.Join(filepath.FromSlash(rootRelDir), collection, relative)),
 		Noindex:     pickBool(meta, "noindex"),
 		Canonical:   pickString(meta, "canonical", "", ""),
 		Entity:      pickString(meta, "entity", "", ""),
@@ -534,16 +581,16 @@ func buildDocVersion(docsRoot, collection, absolutePath string) (DocVersion, Doc
 	page := DocPage{
 		Version: version,
 		Breadcrumbs: []Crumb{
-			{Label: "Documentation", Href: "/docs"},
-			{Label: humanize(strings.TrimPrefix(collection, "0")), Href: "/docs/" + collection},
-			{Label: version.Title, Href: "/docs/" + collection + "/" + slug},
+			{Label: "Documentation", Href: urlPrefix},
+			{Label: humanize(strings.TrimPrefix(collection, "0")), Href: urlPrefix + "/" + collection},
+			{Label: version.Title, Href: urlPrefix + "/" + collection + "/" + slug},
 		},
 	}
 	return version, page, false, nil
 }
 
 // resolveDocLink maps only existing source documents to their exported routes.
-func resolveDocLink(docsRoot, source, destination string) string {
+func resolveDocLink(docsRoot, rootLang, source, destination string) string {
 	u, err := url.Parse(destination)
 	if err != nil || u.IsAbs() || u.Host != "" || u.Path == "" || strings.HasPrefix(u.Path, "/") || !isMarkdown(u.Path) {
 		return destination
@@ -563,7 +610,7 @@ func resolveDocLink(docsRoot, source, destination string) string {
 		// when a guide links to foo.md without the language suffix.
 		stem := strings.TrimSuffix(target, filepath.Ext(target))
 		candidates := []string{stem + ".zh.md", stem + ".en.md"}
-		if strings.HasSuffix(strings.ToLower(source), ".en.md") {
+		if strings.HasSuffix(strings.ToLower(source), ".en.md") || rootLang == "en" {
 			candidates = []string{stem + ".en.md", stem + ".zh.md"}
 		}
 		for _, candidate := range candidates {
@@ -587,12 +634,16 @@ func resolveDocLink(docsRoot, source, destination string) string {
 		return destination
 	}
 	meta, _ := parseFrontmatter(string(raw))
-	u.Path = "/docs/" + parts[0] + "/" + pickString(meta, "slug", docSlug(parts[1]), "overview")
+	urlPrefix := "/docs/"
+	if rootLang == "en" {
+		urlPrefix = "/docs/en/"
+	}
+	u.Path = urlPrefix + parts[0] + "/" + pickString(meta, "slug", docSlug(parts[1]), "overview")
 	u.RawPath = ""
 	return u.String()
 }
 
-func buildBlogPost(contentRoot, absolutePath string) (BlogPost, error) {
+func buildBlogPost(rootRelDir, rootLang, contentRoot, absolutePath string) (BlogPost, error) {
 	raw, err := os.ReadFile(absolutePath)
 	if err != nil {
 		return BlogPost{}, err
@@ -611,9 +662,12 @@ func buildBlogPost(contentRoot, absolutePath string) (BlogPost, error) {
 	category := resolveBlogCategory(strings.Split(slug, "/"))
 	date := pickString(meta, "date", stat.ModTime().UTC().Format(time.RFC3339), "")
 	author := pickString(meta, "author", "", "")
-	lang := "en"
-	if containsCJK(title + " " + body) {
-		lang = "zh"
+	lang := rootLang
+	if lang == "" {
+		lang = "en"
+		if containsCJK(title + " " + body) {
+			lang = "zh"
+		}
 	}
 	return BlogPost{
 		Slug:       slug,
@@ -626,7 +680,7 @@ func buildBlogPost(contentRoot, absolutePath string) (BlogPost, error) {
 		TOC:        mapTOC(toc),
 		Category:   category,
 		Language:   lang,
-		SourcePath: filepath.ToSlash(filepath.Join("content", relative)),
+		SourcePath: filepath.ToSlash(filepath.Join(filepath.FromSlash(rootRelDir), relative)),
 		Plaintext:  render.ToPlaintext(body),
 	}, nil
 }
@@ -861,6 +915,14 @@ func mapCollections(collections []DocCollection) map[string]DocCollection {
 		out[collection.Slug] = collection
 	}
 	return out
+}
+
+func PageKey(collection, slug string) string {
+	return pageKey(collection, slug)
+}
+
+func PageKeyWithLang(collection, lang, slug string) string {
+	return pageKeyWithLang(collection, lang, slug)
 }
 
 func pageKey(collection, slug string) string {

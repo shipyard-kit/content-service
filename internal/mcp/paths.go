@@ -15,7 +15,12 @@ var (
 	cjkRe       = regexp.MustCompile(`[\p{Han}]`)
 )
 
-var allowedContentRoots = []string{"docs/", "content/", "ebooks/"}
+var allowedContentRoots = []string{
+	"CN/docs/", "EN/docs/",
+	"CN/content/", "EN/content/",
+	"CN/ebooks/", "EN/ebooks/",
+	"docs/", "content/", "ebooks/",
+}
 
 // normalizeRepoRel cleans a repository-relative path and rejects traversal or invalid characters.
 func normalizeRepoRel(raw string) (string, error) {
@@ -101,7 +106,7 @@ func isWithinRoot(root, target string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-// validateArticlePath ensures an article write targets docs/, content/, or ebooks/ and is a markdown file.
+// validateArticlePath ensures an article write targets CN/|EN/ or legacy docs/, content/, or ebooks/ and is a markdown file.
 func validateArticlePath(cleanRel string) error {
 	allowed := false
 	for _, prefix := range allowedContentRoots {
@@ -111,9 +116,11 @@ func validateArticlePath(cleanRel string) error {
 		}
 	}
 	if !allowed {
-		return fmt.Errorf("article path %q must be under docs/, content/, or ebooks/", cleanRel)
+		return fmt.Errorf("article path %q must be under CN/{docs,content,ebooks}/, EN/{docs,content,ebooks}/, or legacy {docs,content,ebooks}/", cleanRel)
 	}
-	if strings.HasPrefix(cleanRel, "content/website/") {
+	if strings.HasPrefix(cleanRel, "content/website/") ||
+		strings.HasPrefix(cleanRel, "CN/content/website/") ||
+		strings.HasPrefix(cleanRel, "EN/content/website/") {
 		return errors.New("content/website/ is frozen for portal CMS contract; do not write articles there via content-mcp")
 	}
 	ext := strings.ToLower(path.Ext(cleanRel))
@@ -123,22 +130,38 @@ func validateArticlePath(cleanRel string) error {
 	return nil
 }
 
+// stripLangRootPrefix removes an optional top-level CN/ or EN/ directory prefix.
+func stripLangRootPrefix(cleanRel string) (lang, subRel string) {
+	switch {
+	case strings.HasPrefix(cleanRel, "CN/"):
+		return "zh", strings.TrimPrefix(cleanRel, "CN/")
+	case strings.HasPrefix(cleanRel, "EN/"):
+		return "en", strings.TrimPrefix(cleanRel, "EN/")
+	default:
+		return "", cleanRel
+	}
+}
+
 // sectionOfPath returns "docs", "blogs", "ebooks", or "other".
 func sectionOfPath(cleanRel string) string {
+	_, subRel := stripLangRootPrefix(cleanRel)
 	switch {
-	case strings.HasPrefix(cleanRel, "docs/"):
+	case strings.HasPrefix(subRel, "docs/"):
 		return "docs"
-	case strings.HasPrefix(cleanRel, "content/") && !strings.HasPrefix(cleanRel, "content/website/"):
+	case strings.HasPrefix(subRel, "content/") && !strings.HasPrefix(subRel, "content/website/"):
 		return "blogs"
-	case strings.HasPrefix(cleanRel, "ebooks/"):
+	case strings.HasPrefix(subRel, "ebooks/"):
 		return "ebooks"
 	default:
 		return "other"
 	}
 }
 
-// detectLangFromPath infers language ("zh" or "en") from filename suffix or frontmatter.
+// detectLangFromPath infers language ("zh" or "en") from CN/EN root, filename suffix, or frontmatter.
 func detectLangFromPath(cleanRel string, meta map[string]any) string {
+	if rootLang, _ := stripLangRootPrefix(cleanRel); rootLang != "" {
+		return rootLang
+	}
 	if meta != nil {
 		if v := strings.ToLower(strings.TrimSpace(asString(meta["lang"]))); v == "zh" || v == "en" {
 			return v
@@ -157,7 +180,7 @@ func detectLangFromPath(cleanRel string, meta map[string]any) string {
 	return "zh"
 }
 
-// computePublicURL computes the published site path (e.g. /docs/xworkmate/overview/) for a repo-relative path.
+// computePublicURL computes the published site path (e.g. /docs/xworkmate/overview/ or /docs/en/xworkmate/overview/) for a repo-relative path.
 func computePublicURL(cleanRel string, meta map[string]any) string {
 	if meta != nil {
 		if canonical := strings.TrimSpace(asString(meta["canonical"])); canonical != "" {
@@ -174,6 +197,7 @@ func computePublicURL(cleanRel string, meta map[string]any) string {
 
 	section := sectionOfPath(cleanRel)
 	lang := detectLangFromPath(cleanRel, meta)
+	_, subRel := stripLangRootPrefix(cleanRel)
 	customSlug := ""
 	if meta != nil {
 		customSlug = strings.Trim(strings.TrimSpace(asString(meta["slug"])), "/")
@@ -181,26 +205,30 @@ func computePublicURL(cleanRel string, meta map[string]any) string {
 
 	switch section {
 	case "docs":
-		rel := strings.TrimPrefix(cleanRel, "docs/")
+		rel := strings.TrimPrefix(subRel, "docs/")
 		dir := path.Dir(rel)
 		base := stripMarkdownAndLang(path.Base(rel))
+		prefix := "/docs/"
+		if lang == "en" {
+			prefix = "/docs/en/"
+		}
 		if strings.EqualFold(base, "index") || strings.EqualFold(base, "_index") || strings.EqualFold(base, "readme") {
 			if dir == "." {
-				return "/docs/"
+				return prefix
 			}
-			return ensureTrailingSlash("/docs/" + dir)
+			return ensureTrailingSlash(prefix + dir)
 		}
 		slug := base
 		if customSlug != "" {
 			slug = customSlug
 		}
 		if dir == "." {
-			return ensureTrailingSlash("/docs/" + slug)
+			return ensureTrailingSlash(prefix + slug)
 		}
-		return ensureTrailingSlash("/docs/" + dir + "/" + slug)
+		return ensureTrailingSlash(prefix + dir + "/" + slug)
 
 	case "blogs":
-		rel := strings.TrimPrefix(cleanRel, "content/")
+		rel := strings.TrimPrefix(subRel, "content/")
 		dir := path.Dir(rel)
 		base := stripMarkdownAndLang(path.Base(rel))
 		prefix := "/blogs/"
@@ -223,23 +251,27 @@ func computePublicURL(cleanRel string, meta map[string]any) string {
 		return ensureTrailingSlash(prefix + dir + "/" + slug)
 
 	case "ebooks":
-		rel := strings.TrimPrefix(cleanRel, "ebooks/")
+		rel := strings.TrimPrefix(subRel, "ebooks/")
 		dir := path.Dir(rel)
 		base := stripMarkdownAndLang(path.Base(rel))
+		prefix := "/ebooks/"
+		if lang == "en" {
+			prefix = "/ebooks/en/"
+		}
 		if strings.EqualFold(base, "index") || strings.EqualFold(base, "_index") || strings.EqualFold(base, "readme") {
 			if dir == "." {
-				return "/ebooks/"
+				return prefix
 			}
-			return ensureTrailingSlash("/ebooks/" + dir)
+			return ensureTrailingSlash(prefix + dir)
 		}
 		slug := base
 		if customSlug != "" {
 			slug = customSlug
 		}
 		if dir == "." {
-			return ensureTrailingSlash("/ebooks/" + slug)
+			return ensureTrailingSlash(prefix + slug)
 		}
-		return ensureTrailingSlash("/ebooks/" + dir + "/" + slug)
+		return ensureTrailingSlash(prefix + dir + "/" + slug)
 
 	default:
 		return "/" + cleanRel

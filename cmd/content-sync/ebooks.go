@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"docs.svc.plus/internal/content"
 	"gopkg.in/yaml.v3"
 )
 
@@ -47,6 +48,7 @@ type ebookItem struct {
 
 type ebookCatalog struct {
 	SchemaVersion int          `json:"schemaVersion"`
+	Lang          string       `json:"lang,omitempty"`
 	Source        ebookSource  `json:"source"`
 	Release       ebookRelease `json:"release"`
 	Books         []ebookItem  `json:"books"`
@@ -56,7 +58,11 @@ type ebooksReport struct {
 	EbooksRevision string            `json:"ebooksRevision,omitempty"`
 	L2Enabled      bool              `json:"l2Enabled"`
 	BookCount      int               `json:"bookCount"`
+	ENBookCount    int               `json:"enBookCount"`
 	ChapterCount   int               `json:"chapterCount"`
+	ZHChapterCount int               `json:"zhChapterCount"`
+	ENChapterCount int               `json:"enChapterCount"`
+	Pairs          int               `json:"pairs"`
 	Assets         int               `json:"assets"`
 	Books          map[string]int    `json:"chaptersByBook"`
 	SkippedAssets  []string          `json:"skippedAssets,omitempty"`
@@ -88,7 +94,11 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		return report, err
 	}
 
-	catalogPath := filepath.Join(knowledgeRepo, "ebooks", "catalog.json")
+	catalogRel := content.EbooksCatalogPath(knowledgeRepo, "zh", false)
+	if catalogRel == "" {
+		return report, nil
+	}
+	catalogPath := filepath.Join(knowledgeRepo, filepath.FromSlash(catalogRel))
 	rawCatalog, err := os.ReadFile(catalogPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -105,30 +115,62 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		return report, err
 	}
 
-	// Publish knowledge/ebooks/covers/*.webp as /ebooks/covers/*.webp.
-	if err := copyEbookCovers(filepath.Join(knowledgeRepo, "ebooks", "covers"), out, &report); err != nil {
-		return report, err
+	// Optional EN catalog (EN/ebooks/catalog.json).
+	var enCatalog *ebookCatalog
+	enBooksBySlug := map[string]ebookItem{}
+	if enCatRel := content.EbooksCatalogPath(knowledgeRepo, "en", false); enCatRel != "" {
+		if rawEN, readErr := os.ReadFile(filepath.Join(knowledgeRepo, filepath.FromSlash(enCatRel))); readErr == nil {
+			var parsed ebookCatalog
+			if err := json.Unmarshal(rawEN, &parsed); err != nil {
+				return report, fmt.Errorf("parse %s: %w", enCatRel, err)
+			}
+			enCatalog = &parsed
+			for _, item := range parsed.Books {
+				enBooksBySlug[item.Slug] = item
+			}
+			if err := writeFile(out, "data/ebooks/catalog_en.json", rawEN); err != nil {
+				return report, err
+			}
+		}
 	}
 
-	intro := loadOptionalMarkdown(
+	// Publish shared covers from knowledge/ebooks/covers/*.webp (or CN/ebooks/covers) as /ebooks/covers/*.webp.
+	if coversDir := content.EbooksCoversDir(knowledgeRepo); coversDir != "" {
+		if err := copyEbookCovers(coversDir, out, &report); err != nil {
+			return report, err
+		}
+	}
+
+	introZH := loadOptionalMarkdown(
+		filepath.Join(knowledgeRepo, "CN", "ebooks", "index.md"),
+		filepath.Join(knowledgeRepo, "CN", "ebooks", "README.md"),
 		filepath.Join(knowledgeRepo, "ebooks", "index.md"),
 		filepath.Join(knowledgeRepo, "ebooks", "README.md"),
 	)
-	intro = stripDuplicateH1(intro, "XWorkTech E-books Catalog")
+	introZH = stripDuplicateH1(introZH, "XWorkTech E-books Catalog")
 	// The shelf template renders the page <h1>; demote the intro's own H1 so each
 	// home keeps exactly one <h1> while the heading keeps its h1 appearance.
-	intro = demoteMarkdownH1(intro)
+	introZH = demoteMarkdownH1(introZH)
+
+	introEN := loadOptionalMarkdown(
+		filepath.Join(knowledgeRepo, "EN", "ebooks", "index.md"),
+		filepath.Join(knowledgeRepo, "EN", "ebooks", "README.md"),
+	)
+	if len(bytes.TrimSpace(introEN)) > 0 {
+		introEN = stripDuplicateH1(introEN, "XWorkTech E-books Catalog")
+		introEN = demoteMarkdownH1(introEN)
+	} else {
+		introEN = []byte(ebooksEnglishIntro)
+	}
 
 	for _, lang := range []string{"zh", "en"} {
 		title := "开源电子书与工程手册"
 		desc := "围绕 XWorkmate、XConnect、XConnect Zero 与 Open Platform 沉淀的开源电子书、架构白皮书与工程实战手册，支持在线阅读与 SHA-256 校验包下载。"
-		body := intro
+		body := introZH
 		if lang == "en" {
 			title = "Open-Source E-books"
 			desc = "Open-source e-books and engineering handbooks published via GitOps with online reading and SHA-256 verified Release downloads."
-			// The Chinese catalog intro would otherwise put Chinese copy (and its
-			// heading) on the English home.
-			body = []byte(ebooksEnglishIntro)
+			body = introEN
 		}
 		meta := map[string]any{
 			"type":        "book",
@@ -140,8 +182,25 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		}
 	}
 
+	zhBooksRoot := ""
+	enBooksRoot := ""
 	if strings.TrimSpace(ebooksRepo) != "" {
-		if info, err := os.Stat(filepath.Join(ebooksRepo, "books")); err == nil && info.IsDir() {
+		for _, candidate := range []string{
+			filepath.Join(ebooksRepo, "CN", "books"),
+			filepath.Join(ebooksRepo, "books"),
+		} {
+			if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+				zhBooksRoot = candidate
+				break
+			}
+		}
+		if candidate := filepath.Join(ebooksRepo, "EN", "books"); func() bool {
+			info, err := os.Stat(candidate)
+			return err == nil && info.IsDir()
+		}() {
+			enBooksRoot = candidate
+		}
+		if zhBooksRoot != "" || enBooksRoot != "" {
 			report.L2Enabled = true
 			if rev, err := exec.Command("git", "-C", ebooksRepo, "rev-parse", "HEAD").Output(); err == nil {
 				report.EbooksRevision = strings.TrimSpace(string(rev))
@@ -149,19 +208,23 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 		}
 	}
 
-	for idx, book := range catalog.Books {
-		report.BookCount++
-		bookRoute := "/ebooks/" + book.Slug + "/"
+	writeBook := func(lang string, idx int, book ebookItem, booksRoot string) ([]chapterEntry, error) {
+		relPrefix := "/"
+		routePrefix := "/ebooks/"
+		if lang == "en" {
+			relPrefix = "/en/"
+			routePrefix = "/ebooks/en/"
+		}
+		bookRoute := routePrefix + book.Slug + "/"
 		report.Routes[bookRoute] = book.Title
 		bookDir := ""
-		if report.L2Enabled {
-			candidate := filepath.Join(ebooksRepo, "books", book.Slug)
+		if booksRoot != "" {
+			candidate := filepath.Join(booksRoot, book.Slug)
 			if info, err := os.Stat(candidate); err == nil && info.IsDir() {
 				bookDir = candidate
 			}
 		}
 
-		// Build book root _index.zh.md with README + download/SHA-256 metadata.
 		var rootBody []byte
 		if bookDir != "" {
 			if readmeRaw, err := os.ReadFile(filepath.Join(bookDir, "README.md")); err == nil {
@@ -169,30 +232,40 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 				rootBody = body
 			}
 		}
-		rootBody = appendBookDownloadBox(rootBody, book)
+		rootBody = appendBookDownloadBoxForLang(rootBody, book, lang)
 		rootBody = normalizeColonFences(rootBody)
 		rootBody = rewriteBookAssets(rootBody, book.Slug, bookDir, out, &report)
 		rootBody = stripDuplicateH1(rootBody, book.Title)
-		// Book README bodies may carry their own H1 (leading but different from the
-		// catalog title, or nested under "原构建说明"); the book template already
-		// renders the page <h1>, so demote the rest.
+		// Book README bodies may carry their own H1; the book template renders the
+		// page <h1>, so demote the rest.
 		rootBody = demoteMarkdownH1(rootBody)
 		rootBody = escapeUnsafeRawHTMLOutsideCode(rootBody)
 
+		rel := catalog.Release.Version
+		commit := catalog.Source.Commit
+		if lang == "en" && enCatalog != nil {
+			if enCatalog.Release.Version != "" {
+				rel = enCatalog.Release.Version
+			}
+			if enCatalog.Source.Commit != "" {
+				commit = enCatalog.Source.Commit
+			}
+		}
 		bookMeta := map[string]any{
-			"type":        "book",
-			"title":       book.Title,
-			"description": fmt.Sprintf("%s (%s)", book.Title, book.Version),
-			"weight":      (idx + 1) * 10,
-			"url":         "/" + book.Slug + "/",
+			"type":           "book",
+			"title":          book.Title,
+			"description":    fmt.Sprintf("%s (%s)", book.Title, book.Version),
+			"weight":         (idx + 1) * 10,
+			"url":            relPrefix + book.Slug + "/",
+			"translationKey": book.Slug,
 			"params": map[string]any{
 				"slug":     book.Slug,
 				"version":  book.Version,
 				"download": book.Download,
 				"readme":   book.Readme,
 				"sha256":   book.SHA256,
-				"release":  catalog.Release.Version,
-				"commit":   catalog.Source.Commit,
+				"release":  rel,
+				"commit":   commit,
 			},
 		}
 		if book.Cover != nil {
@@ -200,20 +273,16 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 				"light": book.Cover.Light,
 				"dark":  book.Cover.Dark,
 			}
-			// Social cards for a book home use the book's own light cover. Use an
-			// absolute URL: a root-relative "/ebooks/..." value would be resolved
-			// against the site baseURL (already /ebooks/) as "/ebooks/ebooks/...".
 			if cover := ebookCoverPublicURL(book.Cover.Light, baseURL); cover != "" {
 				bookMeta["images"] = []string{cover}
 			}
 		}
-		if err := writeMarkdown(out, path.Join("content", book.Slug, "_index.zh.md"), bookMeta, rootBody); err != nil {
-			return report, err
+		if err := writeMarkdown(out, path.Join("content", book.Slug, "_index."+lang+".md"), bookMeta, rootBody); err != nil {
+			return nil, err
 		}
 
 		if bookDir == "" {
-			report.Books[book.Slug] = 0
-			continue
+			return nil, nil
 		}
 
 		chapters := extractBookChapters(bookDir, book.Title)
@@ -223,20 +292,79 @@ func syncEbooks(knowledgeRepo, ebooksRepo, out, baseURL string) (ebooksReport, e
 			chBody = stripDuplicateH1(chBody, ch.Title)
 			chBody = escapeHugoShortcodes(chBody)
 			chBody = escapeUnsafeRawHTMLOutsideCode(chBody)
-			chURL := "/" + book.Slug + "/" + ch.Slug + "/"
+			chURL := relPrefix + book.Slug + "/" + ch.Slug + "/"
 			report.Routes["/ebooks"+chURL] = ch.Title
 			report.ChapterCount++
-			report.Books[book.Slug]++
+			if lang == "en" {
+				report.ENChapterCount++
+			} else {
+				report.ZHChapterCount++
+				report.Books[book.Slug]++
+			}
 
 			chMeta := map[string]any{
-				"type":   "book",
-				"title":  ch.Title,
-				"weight": ch.Weight,
-				"url":    chURL,
+				"type":           "book",
+				"title":          ch.Title,
+				"weight":         ch.Weight,
+				"url":            chURL,
+				"translationKey": book.Slug + "/" + ch.Slug,
 			}
-			chFile := path.Join("content", book.Slug, fmt.Sprintf("ch-%03d-%s.zh.md", ch.Weight, sanitizeDocFilename(ch.Slug)))
+			chFile := path.Join("content", book.Slug, fmt.Sprintf("ch-%03d-%s.%s.md", ch.Weight, sanitizeDocFilename(ch.Slug), lang))
 			if err := writeMarkdown(out, chFile, chMeta, chBody); err != nil {
-				return report, fmt.Errorf("write ebook chapter %s: %w", chURL, err)
+				return nil, fmt.Errorf("write ebook chapter %s: %w", chURL, err)
+			}
+		}
+		return chapters, nil
+	}
+
+	for idx, book := range catalog.Books {
+		report.BookCount++
+		report.Books[book.Slug] = 0
+		zhChapters, err := writeBook("zh", idx, book, zhBooksRoot)
+		if err != nil {
+			return report, err
+		}
+
+		enItem, hasENCatalogItem := enBooksBySlug[book.Slug]
+		hasENSourceDir := false
+		if enBooksRoot != "" {
+			if info, statErr := os.Stat(filepath.Join(enBooksRoot, book.Slug)); statErr == nil && info.IsDir() {
+				hasENSourceDir = true
+			}
+		}
+		if hasENCatalogItem || hasENSourceDir {
+			if !hasENCatalogItem {
+				enItem = book
+			}
+			// Inherit shared metadata from ZH catalog when EN catalog omits a field.
+			if enItem.Version == "" {
+				enItem.Version = book.Version
+			}
+			if enItem.Download == "" {
+				enItem.Download = book.Download
+			}
+			if enItem.Readme == "" {
+				enItem.Readme = book.Readme
+			}
+			if enItem.SHA256 == "" {
+				enItem.SHA256 = book.SHA256
+			}
+			if enItem.Cover == nil {
+				enItem.Cover = book.Cover
+			}
+			enChapters, err := writeBook("en", idx, enItem, enBooksRoot)
+			if err != nil {
+				return report, err
+			}
+			report.ENBookCount++
+			zhSlugs := map[string]bool{}
+			for _, ch := range zhChapters {
+				zhSlugs[ch.Slug] = true
+			}
+			for _, ch := range enChapters {
+				if zhSlugs[ch.Slug] {
+					report.Pairs++
+				}
 			}
 		}
 	}
@@ -281,8 +409,29 @@ func copyEbookCovers(srcDir, out string, report *ebooksReport) error {
 }
 
 func appendBookDownloadBox(body []byte, book ebookItem) []byte {
+	return appendBookDownloadBoxForLang(body, book, "zh")
+}
+
+func appendBookDownloadBoxForLang(body []byte, book ebookItem, lang string) []byte {
 	var buf bytes.Buffer
 	buf.Write(bytes.TrimSpace(body))
+	if lang == "en" {
+		buf.WriteString("\n\n---\n\n## Download & Verification\n\n")
+		if book.Version != "" {
+			fmt.Fprintf(&buf, "- **Version**: `%s`\n", book.Version)
+		}
+		if book.Download != "" {
+			fmt.Fprintf(&buf, "- **Offline bundle (ZIP)**: [Download ZIP](%s)\n", book.Download)
+		}
+		if book.Readme != "" {
+			fmt.Fprintf(&buf, "- **Source repository**: [View README](%s)\n", book.Readme)
+		}
+		if book.SHA256 != "" {
+			fmt.Fprintf(&buf, "- **SHA-256**: `%s`\n", book.SHA256)
+		}
+		buf.WriteByte('\n')
+		return buf.Bytes()
+	}
 	buf.WriteString("\n\n---\n\n## 下载与校验\n\n")
 	if book.Version != "" {
 		fmt.Fprintf(&buf, "- **版本**：`%s`\n", book.Version)

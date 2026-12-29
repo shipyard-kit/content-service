@@ -148,7 +148,9 @@ func reorganizeDocsSidebar(out string) error {
 		return err
 	}
 	if err := updateDocsFrontMatter(filepath.Join(contentDir, "_index.en.md"), func(m map[string]any) {
-		m["title"] = docsSidebarHomeENTitle
+		if t, _ := m["title"].(string); strings.TrimSpace(t) == "" || strings.Contains(t, "Cloud-Neutral Toolkit") || strings.TrimSpace(t) == "Documentation" {
+			m["title"] = docsSidebarHomeENTitle
+		}
 		m["linkTitle"] = "Docs Home"
 	}); err != nil {
 		return err
@@ -227,9 +229,18 @@ func reorganizeDocsSidebar(out string) error {
 			zhMissing = !docsRouteExists(contentDir, target)
 		}
 		for _, lang := range []string{"zh", "en"} {
+			link := l.manualLink
+			if lang == "en" && strings.HasPrefix(link, "/docs/") && !strings.HasPrefix(link, "/docs/en/") {
+				enTarget := "/docs/en/" + strings.TrimPrefix(link, "/docs/")
+				if docsRouteExistsForLang(contentDir, enTarget, "en") {
+					link = enTarget
+				}
+			} else if lang == "en" && link == "https://xworktech.com/ebooks/" {
+				link = "https://xworktech.com/ebooks/en/"
+			}
 			meta := map[string]any{
 				"type":        "docs",
-				"manual_link": l.manualLink,
+				"manual_link": link,
 				"weight":      l.weight,
 			}
 			var body string
@@ -237,11 +248,11 @@ func reorganizeDocsSidebar(out string) error {
 				meta["url"] = l.url
 				meta["title"] = l.zhTitle
 				meta["linkTitle"] = l.zh
-				body = fmt.Sprintf("请前往 [%s](%s)。\n", l.zhTitle, l.manualLink)
+				body = fmt.Sprintf("请前往 [%s](%s)。\n", l.zhTitle, link)
 			} else {
 				meta["title"] = l.enTitle
 				meta["linkTitle"] = l.en
-				body = fmt.Sprintf("See [%s](%s).\n", l.enTitle, l.manualLink)
+				body = fmt.Sprintf("See [%s](%s).\n", l.enTitle, link)
 			}
 			if zhMissing {
 				meta["toc_hide"] = true
@@ -273,41 +284,73 @@ func moveDocsCollection(contentDir, slug, dst string) error {
 }
 
 // labelDocsCollection sets the short sidebar label and weight on a collection index,
-// and writes an English index so /docs/en/ gets the same sidebar entry.
+// preserving real EN collection indexes when EN/docs/ content exists and only writing
+// a lightweight English stub otherwise.
 func labelDocsCollection(dir, zh, en string, weight int) error {
 	zhIndex := filepath.Join(dir, "_index.zh.md")
-	data, err := os.ReadFile(zhIndex)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+	enIndex := filepath.Join(dir, "_index.en.md")
+
+	zhData, zhErr := os.ReadFile(zhIndex)
+	hasZH := zhErr == nil
+	if zhErr != nil && !os.IsNotExist(zhErr) {
+		return zhErr
+	}
+	enData, enErr := os.ReadFile(enIndex)
+	hasEN := enErr == nil
+	if enErr != nil && !os.IsNotExist(enErr) {
+		return enErr
+	}
+	if !hasZH && !hasEN {
+		return nil
+	}
+
+	if hasZH {
+		meta, body, err := splitDocsFrontMatter(zhData)
+		if err != nil {
+			return err
 		}
-		return err
+		if zh == "" {
+			t, _ := meta["title"].(string)
+			zh = shortenDocLinkTitle(t, containsHan(t))
+		}
+		meta["linkTitle"] = zh
+		meta["weight"] = weight
+		if err := writeDocsFrontMatter(zhIndex, meta, body); err != nil {
+			return err
+		}
 	}
-	meta, body, err := splitDocsFrontMatter(data)
-	if err != nil {
-		return err
-	}
-	if zh == "" {
-		t, _ := meta["title"].(string)
-		zh = shortenDocLinkTitle(t, containsHan(t))
-	}
+
 	if en == "" {
-		en = zh
+		if hasEN {
+			if meta, _, err := splitDocsFrontMatter(enData); err == nil {
+				t, _ := meta["title"].(string)
+				en = shortenDocLinkTitle(t, false)
+			}
+		}
+		if en == "" {
+			en = zh
+		}
 	}
-	meta["linkTitle"] = zh
-	meta["weight"] = weight
-	if err := writeDocsFrontMatter(zhIndex, meta, body); err != nil {
-		return err
+
+	if hasEN {
+		meta, body, err := splitDocsFrontMatter(enData)
+		if err != nil {
+			return err
+		}
+		meta["linkTitle"] = en
+		meta["weight"] = weight
+		return writeDocsFrontMatter(enIndex, meta, body)
 	}
-	// No explicit url: the English index lives under /docs/en/<collection>/ so it
-	// never collides with the Chinese page that owns the published URL.
+
+	// No real EN content exists for this collection yet: emit a sidebar stub without
+	// an explicit url so it lives under /docs/en/<pillar>/<col>/ and never collides with zh.
 	enMeta := map[string]any{
 		"type":      "docs",
 		"title":     en,
 		"linkTitle": en,
 		"weight":    weight,
 	}
-	return writeDocsFrontMatter(filepath.Join(dir, "_index.en.md"), enMeta, []byte(en+".\n"))
+	return writeDocsFrontMatter(enIndex, enMeta, []byte(en+".\n"))
 }
 
 func writeDocsSectionIndexes(contentDir, dir, url, zhTitle, enTitle, zhDesc, enDesc string, weight int) error {
@@ -337,10 +380,15 @@ func writeDocsSectionIndexes(contentDir, dir, url, zhTitle, enTitle, zhDesc, enD
 
 // docsRouteExists reports whether a generated zh page declares the given public route.
 func docsRouteExists(contentDir, route string) bool {
+	return docsRouteExistsForLang(contentDir, route, "zh")
+}
+
+func docsRouteExistsForLang(contentDir, route, lang string) bool {
 	want := "/" + strings.Trim(strings.TrimPrefix(route, "/docs"), "/") + "/"
+	suffix := "." + lang + ".md"
 	found := false
 	_ = filepath.WalkDir(contentDir, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || found || !strings.HasSuffix(p, ".zh.md") {
+		if err != nil || d.IsDir() || found || !strings.HasSuffix(p, suffix) {
 			return nil
 		}
 		data, err := os.ReadFile(p)
@@ -447,7 +495,14 @@ func assignDocsLinkTitles(contentDir string) error {
 		if pg.url == "" {
 			return lang + "|dir:" + filepath.Dir(pg.file)
 		}
-		return lang + "|" + path.Dir("/"+strings.Trim(pg.url, "/"))
+		u := "/" + strings.Trim(pg.url, "/")
+		if lang == "en" {
+			u = strings.TrimPrefix(u, "/en")
+			if u == "" {
+				u = "/"
+			}
+		}
+		return lang + "|" + path.Dir(u)
 	}
 
 	used := map[string]map[string]bool{} // sibling group -> labels

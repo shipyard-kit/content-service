@@ -173,7 +173,7 @@ func ValidateArticle(cleanRel string, meta map[string]any, body string) SchemaRe
 	}
 	if !strings.EqualFold(base, "README.md") && !strings.EqualFold(base, "_index.md") && !strings.EqualFold(base, "index.md") {
 		if !kebabFileRe.MatchString(base) {
-			addWarn(fmt.Sprintf("filename %q does not match lowercase kebab-case (<topic>.zh.md / <topic>.en.md)", base))
+			addWarn(fmt.Sprintf("filename %q does not match lowercase kebab-case (<topic>.md or legacy <topic>.zh.md / <topic>.en.md)", base))
 		}
 	}
 

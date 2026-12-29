@@ -138,6 +138,7 @@ export const LEGACY_DOC_REDIRECTS: Record<string, string> = {
   "/blogs/03-observability/guance-data-ai/series-v3/12-dual-write-rollback/wechat/": "/blogs/03-observability/",
   "/blogs/03-observability/guance-data-ai/series-v3/index/": "/blogs/03-observability/",
   "/blogs/04-infra-platform/serverless-edge-cloud/README/": "/blogs/04-infra-platform/serverless-edge-cloud/how-to-leverage-free-saas-for-online-services.zh/",
+  "/docs/02-accounts/xconnect-one-mesh.zh-CN/": "/docs/02-accounts/xconnect-one-mesh/",
   "/docs/design/ai-workspace-architecture-vision/": "/docs/xworkmate/ai-workspace-architecture-vision/",
   "/docs/design/ai-workspace-architecture-vision/01-vision-and-org-boundaries/": "/docs/xworkmate/ai-workspace-architecture-vision/01-vision-and-org-boundaries/",
   "/docs/design/ai-workspace-architecture-vision/02-architecture-and-workspace-spec/": "/docs/xworkmate/ai-workspace-architecture-vision/02-architecture-and-workspace-spec/",

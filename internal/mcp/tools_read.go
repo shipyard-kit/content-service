@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,7 +101,7 @@ func (s *Server) registerReadTools() {
 
 	s.registerTool(ToolDefinition{
 		Name:        "get_navigation",
-		Description: "Read docs/navigation.zh.yaml and/or docs/navigation.en.yaml along with section/item counts.",
+		Description: "Read CN/docs/navigation.yaml and/or EN/docs/navigation.yaml (falling back to legacy docs/navigation.{zh,en}.yaml) along with section/item counts.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -138,21 +137,27 @@ func (s *Server) registerReadTools() {
 }
 
 func (s *Server) scanContentItems(section string, includeIgnored bool) ([]ContentItem, error) {
-	roots := []string{"docs", "content", "ebooks"}
+	sections := []string{"docs", "content", "ebooks"}
 	switch section {
 	case "docs":
-		roots = []string{"docs"}
+		sections = []string{"docs"}
 	case "blogs":
-		roots = []string{"content"}
+		sections = []string{"content"}
 	case "ebooks":
-		roots = []string{"ebooks"}
+		sections = []string{"ebooks"}
+	}
+	var roots []string
+	for _, sec := range sections {
+		for _, lr := range content.ContentRoots(s.cfg.KnowledgeDir, sec) {
+			roots = append(roots, lr.RelDir)
+		}
 	}
 
 	ignoreRules := content.LoadIgnoreRules(s.cfg.KnowledgeDir)
 	var items []ContentItem
 
 	for _, r := range roots {
-		absRoot := filepath.Join(s.cfg.KnowledgeDir, r)
+		absRoot := filepath.Join(s.cfg.KnowledgeDir, filepath.FromSlash(r))
 		if _, err := os.Stat(absRoot); os.IsNotExist(err) {
 			continue
 		}
@@ -176,7 +181,9 @@ func (s *Server) scanContentItems(section string, includeIgnored bool) ([]Conten
 				return nil
 			}
 			relSlash := filepath.ToSlash(rel)
-			if strings.HasPrefix(relSlash, "content/website/") {
+			if strings.HasPrefix(relSlash, "content/website/") ||
+				strings.HasPrefix(relSlash, "CN/content/website/") ||
+				strings.HasPrefix(relSlash, "EN/content/website/") {
 				return nil
 			}
 			excluded := ignoreRules.IsExcluded(relSlash)
@@ -214,8 +221,9 @@ func (s *Server) scanContentItems(section string, includeIgnored bool) ([]Conten
 
 func buildContentItem(relSlash string, meta map[string]any, body string, excluded, ruleNoindex bool) ContentItem {
 	sec := sectionOfPath(relSlash)
+	_, subRel := stripLangRootPrefix(relSlash)
 	col := ""
-	parts := strings.Split(relSlash, "/")
+	parts := strings.Split(subRel, "/")
 	if len(parts) >= 3 {
 		col = parts[1]
 	}
@@ -583,9 +591,12 @@ func (s *Server) handlePlanContentChange(_ context.Context, raw json.RawMessage)
 	// Suggest navigation placement based on collection directory.
 	suggestedNav := ""
 	if sectionOfPath(cleanRel) == "docs" {
-		parts := strings.Split(cleanRel, "/")
+		lang := detectLangFromPath(cleanRel, meta)
+		_, subRel := stripLangRootPrefix(cleanRel)
+		parts := strings.Split(subRel, "/")
 		if len(parts) >= 3 {
-			suggestedNav = fmt.Sprintf("docs/navigation.%s.yaml (collection: %s)", detectLangFromPath(cleanRel, meta), parts[1])
+			navPath := content.DocsNavWritePath(s.cfg.KnowledgeDir, lang)
+			suggestedNav = fmt.Sprintf("%s (collection: %s)", navPath, parts[1])
 		}
 	}
 
@@ -619,9 +630,13 @@ func (s *Server) handleGetNavigation(_ context.Context, raw json.RawMessage) (an
 		langs = []string{args.Lang}
 	}
 
+	navPaths := content.DocsNavPaths(s.cfg.KnowledgeDir)
 	out := map[string]any{}
 	for _, lang := range langs {
-		rel := path.Join("docs", "navigation."+lang+".yaml")
+		rel := navPaths[lang]
+		if rel == "" {
+			rel = content.DocsNavWritePath(s.cfg.KnowledgeDir, lang)
+		}
 		absPath, _, err := resolveSafeRepoPath(s.cfg.KnowledgeDir, rel)
 		if err != nil {
 			continue
