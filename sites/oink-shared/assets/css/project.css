@@ -503,7 +503,14 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   background: var(--td-shell-accent, rgba(165, 201, 255, 0.12));
 }
 
-/* Floating restore control keeps the theme pill, and adds the same labeled affordance. */
+/* Floating restore control: park in the bottom-right corner so it never overlaps
+   the top article action toolbar (version switch / copy / dropdown) when collapsed. */
+.td-shell-toc-float {
+  top: auto;
+  bottom: 24px;
+  inset-inline-end: 20px;
+}
+
 .td-shell-toc-float .xw-toc-rail-btn--float {
   border-color: transparent;
   background: transparent;
