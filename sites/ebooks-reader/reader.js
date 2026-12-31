@@ -63,6 +63,7 @@ const els = {
   themeLabel: $("theme-label"), fullscreen: $("fullscreen"), download: $("download-pdf"), web: $("web-chapters"),
   viewport: $("viewport"), wrap: $("page-wrap"), canvas: $("pdf-canvas"), frame: $("native-frame"),
   loading: $("loading"), loadingText: $("loading-text"), loadingDetail: $("loading-detail"), progress: $("progress-bar"),
+  pageStats: $("page-stats"),
   message: $("message"), messageTitle: $("message-title"), messageBody: $("message-body"),
   messageDownload: $("message-download"), messageChapters: $("message-chapters"),
 };
@@ -310,6 +311,50 @@ function enableNativeFallback(pdfUrl, reason) {
   setLoading(false);
 }
 
+// ---------- page stats ----------
+function formatStatNum(value) {
+  const n = Number(value);
+  const safe = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  try {
+    return new Intl.NumberFormat(lang === "en" ? "en-US" : "zh-CN").format(safe);
+  } catch {
+    return String(safe);
+  }
+}
+
+async function loadPageStats(slug) {
+  const el = els.pageStats;
+  if (!el || !slug) return;
+  const endpoint = el.dataset.pageStatsEndpoint || "/ebooks/_api/page-stats";
+  const statsPath = (lang === "en" ? "/ebooks/en/" : "/ebooks/") + slug + "/";
+  el.dataset.pageStatsPath = statsPath;
+  try {
+    const res = await fetch(endpoint + "?path=" + encodeURIComponent(statsPath), { credentials: "same-origin" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || data.available !== true) return;
+    const hEl = el.querySelector('[data-stat="human"]');
+    const bEl = el.querySelector('[data-stat="bot"]');
+    if (hEl) hEl.textContent = formatStatNum(data.human);
+    if (bEl) bEl.textContent = formatStatNum(data.aiAndCrawlers);
+
+    const isEN = lang === "en";
+    const tip = [];
+    const base = el.getAttribute("title");
+    if (base) tip.push(base);
+    if (data.breakdown && typeof data.breakdown === "object" && (data.breakdown.aiBot != null || data.breakdown.crawler != null)) {
+      tip.push(`AI Bot ${formatStatNum(data.breakdown.aiBot)} / ${isEN ? "Crawler" : "爬虫"} ${formatStatNum(data.breakdown.crawler)}`);
+    }
+    const since = typeof data.since === "string" && data.since.length >= 10 ? data.since.slice(0, 10) : "";
+    if (since) tip.push(`${isEN ? "Since" : "起始"} ${since}`);
+    const updated = typeof data.updatedAt === "string" && data.updatedAt.length >= 10 ? data.updatedAt.slice(0, 10) : "";
+    if (updated) tip.push(`${isEN ? "Updated" : "更新"} ${updated}`);
+    if (tip.length) el.title = tip.join(" · ");
+
+    el.hidden = false;
+  } catch { /* keep hidden when stats API is unavailable */ }
+}
+
 // ---------- boot ----------
 async function probePdf(url) {
   // HEAD tells us size and whether byte ranges are supported (R2/Pages: yes; ZIP stream: Accept-Ranges: none).
@@ -338,6 +383,7 @@ async function main() {
     showMessage(T.missingBookTitle, T.missingBookBody, null);
     return;
   }
+  loadPageStats(slug);
 
   let manifest = null;
   try {

@@ -100,6 +100,7 @@
       <p>{{ if $isEN }}No e-books are published in this catalog yet.{{ else }}当前目录暂无已发布电子书。{{ end }}</p>
     {{ end }}
   </section>
+  {{ partial "page-stats.html" . }}
 </main>
 {{/* Local styles for the tiled cover catalog on /ebooks/ only (restores the earlier horizontal book-card grid). */}}
 <style>

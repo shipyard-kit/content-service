@@ -19,3 +19,9 @@ CANONICAL_ORIGIN = "https://xworktech.com"
 # binding = "EBOOKS_PDF_BUCKET"
 # bucket_name = "xworktech-ebooks-pdf"
 # EBOOKS_PDF_R2_BASE_URL = "https://ebooks-pdf.example.com"
+
+# Cumulative page view statistics (Cloudflare D1).
+[[d1_databases]]
+binding = "CONTENT_STATS_DB"
+database_name = "xworktech-content-stats"
+database_id = "e4389049-1f87-411e-83f7-4c2cb434f1d6"

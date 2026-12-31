@@ -45,9 +45,14 @@ cp "$sites_dir/docs-oink/hugo.yaml" "$staging/site-docs/hugo.yaml"
 
 stage_shared "$staging/site-blogs"
 cp -R "$sites_dir/blogs-oink"/{hugo.yaml,assets,data,layouts} "$staging/site-blogs/"
-# Ensure unified v1.9.1 shared hooks/nav/css win over legacy blogs copies.
+# Ensure unified v1.9.1 shared hooks/nav/css/page-stats win over legacy blogs copies.
+mkdir -p "$staging/site-blogs/assets/js" "$staging/site-blogs/layouts/_partials/hooks"
 cp "$sites_dir/oink-shared/assets/css/project.css" "$staging/site-blogs/assets/css/project.css"
+cp "$sites_dir/oink-shared/assets/js/page-stats.js" "$staging/site-blogs/assets/js/page-stats.js"
+cp "$sites_dir/oink-shared/layouts/_partials/page-end.html" "$staging/site-blogs/layouts/_partials/page-end.html"
+cp "$sites_dir/oink-shared/layouts/_partials/page-stats.html" "$staging/site-blogs/layouts/_partials/page-stats.html"
 cp "$sites_dir/oink-shared/layouts/_partials/hooks/head-end.html" "$staging/site-blogs/layouts/_partials/hooks/head-end.html"
+cp "$sites_dir/oink-shared/layouts/_partials/hooks/body-end.html" "$staging/site-blogs/layouts/_partials/hooks/body-end.html"
 cp "$sites_dir/oink-shared/layouts/_partials/navbar-entry-link.html" "$staging/site-blogs/layouts/_partials/navbar-entry-link.html"
 cp -R "$sites_dir/oink-shared/data/footer" "$staging/site-blogs/data/"
 if [[ -d "$sites_dir/blogs-oink/i18n" ]]; then

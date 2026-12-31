@@ -20,6 +20,7 @@ export interface EdgeMcpDeps {
   canonicalOrigin: string;
   originUrl?: string;
   originTimeoutMs?: number;
+  onArticleRead?: (canonicalPath: string) => void;
 }
 
 interface RPCRequest {
@@ -512,6 +513,11 @@ async function executeEdgeReadTool(
         }
         const byteLength = new TextEncoder().encode(res.text).byteLength;
         const normalizedOut = effectivePath.endsWith("/") ? effectivePath : effectivePath + "/";
+        try {
+          deps.onArticleRead?.(normalizedOut);
+        } catch {
+          // Never let analytics hooks affect MCP responses.
+        }
         return {
           ok: true,
           data: {
