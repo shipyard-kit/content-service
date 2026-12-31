@@ -1,8 +1,9 @@
 (function () {
-  var els = document.querySelectorAll('[data-page-stats][data-page-stats-path][data-page-stats-endpoint]');
-  if (!els.length || !window.fetch) return;
+  if (!window.fetch) return;
   var REFRESH_MS = 60000;
   var active = [];
+  var popularCache = {};
+
   function num(v, en) {
     var n = Number(v);
     n = isFinite(n) && n >= 0 ? Math.floor(n) : 0;
@@ -73,27 +74,106 @@
       if (now - last >= REFRESH_MS) fetchStats(el, true);
     });
   });
-  if (window.IntersectionObserver) {
-    var io = new IntersectionObserver(function (es) {
-      es.forEach(function (e) {
-        if (!e.isIntersecting) return;
-        io.unobserve(e.target);
-        var list = e.target._psEl;
-        if (list) list.forEach(load); else load(e.target);
+
+  var els = document.querySelectorAll('[data-page-stats][data-page-stats-path][data-page-stats-endpoint]');
+  if (els.length) {
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) {
+          if (!e.isIntersecting) return;
+          io.unobserve(e.target);
+          var list = e.target._psEl;
+          if (list) list.forEach(load); else load(e.target);
+        });
+      }, { rootMargin: '240px' });
+      els.forEach(function (el) {
+        // A hidden (display:none) element has no layout box, so observe a visible sibling or parent.
+        var target = el.hidden ? (el.previousElementSibling || el.parentElement) : el;
+        while (target && window.getComputedStyle && window.getComputedStyle(target).display === 'none') {
+          target = target.previousElementSibling || target.parentElement;
+        }
+        if (!target) { load(el); return; }
+        target._psEl = target._psEl || [];
+        target._psEl.push(el);
+        io.observe(target);
       });
-    }, { rootMargin: '240px' });
-    els.forEach(function (el) {
-      // A hidden (display:none) element has no layout box, so observe a visible sibling or parent.
-      var target = el.hidden ? (el.previousElementSibling || el.parentElement) : el;
-      while (target && window.getComputedStyle && window.getComputedStyle(target).display === 'none') {
-        target = target.previousElementSibling || target.parentElement;
-      }
-      if (!target) { load(el); return; }
-      target._psEl = target._psEl || [];
-      target._psEl.push(el);
-      io.observe(target);
-    });
-  } else {
-    els.forEach(load);
+    } else {
+      els.forEach(load);
+    }
   }
+
+  function renderPopular(group, data, sort) {
+    var listEl = group.querySelector('[data-popular-list]');
+    if (!listEl || !data || data.available !== true || !Array.isArray(data.items) || !data.items.length) return;
+    var en = group.dataset.popularLang === 'en';
+    var frag = document.createDocumentFragment();
+    data.items.forEach(function (item, idx) {
+      var li = document.createElement('li');
+      var a = document.createElement('a');
+      a.className = 'xw-popular-item';
+      a.href = item.path;
+      var val = sort === 'human' ? countVal(item.human) : countVal(item.total);
+      a.title = (en ? 'Readers ' : '读者 ') + num(item.human, en) + ' · ' + (en ? 'AI & Crawlers ' : 'AI 与爬虫 ') + num(item.aiAndCrawlers, en);
+
+      var left = document.createElement('span');
+      left.className = 'xw-popular-item__left';
+      var rank = document.createElement('span');
+      rank.className = 'xw-popular-item__rank';
+      rank.textContent = String(idx + 1);
+      var title = document.createElement('span');
+      title.className = 'xw-popular-item__title';
+      title.textContent = item.title || item.path;
+      left.appendChild(rank);
+      left.appendChild(title);
+
+      var badge = document.createElement('span');
+      badge.className = 'xw-popular-item__count';
+      badge.textContent = num(val, en);
+
+      a.appendChild(left);
+      a.appendChild(badge);
+      li.appendChild(a);
+      frag.appendChild(li);
+    });
+    listEl.innerHTML = '';
+    listEl.appendChild(frag);
+    group.hidden = false;
+  }
+
+  function loadPopular(group, sort) {
+    var endpoint = group.dataset.popularEndpoint;
+    var lang = group.dataset.popularLang || 'zh';
+    var limit = group.dataset.popularLimit || '6';
+    var url = endpoint + '?lang=' + encodeURIComponent(lang) + '&sort=' + encodeURIComponent(sort) + '&limit=' + encodeURIComponent(limit);
+    group.dataset.popularSort = sort;
+    if (popularCache[url]) {
+      renderPopular(group, popularCache[url], sort);
+      return;
+    }
+    fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || d.available !== true || !Array.isArray(d.items) || !d.items.length) return;
+        popularCache[url] = d;
+        if (group.dataset.popularSort === sort) renderPopular(group, d, sort);
+      })
+      .catch(function () {});
+  }
+
+  var popGroups = document.querySelectorAll('[data-popular-posts][data-popular-endpoint]');
+  popGroups.forEach(function (group) {
+    var tabs = group.querySelectorAll('[data-popular-sort]');
+    tabs.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var sort = btn.dataset.popularSort || 'total';
+        tabs.forEach(function (t) {
+          var on = t === btn;
+          t.classList.toggle('is-active', on);
+          t.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        loadPopular(group, sort);
+      });
+    });
+    loadPopular(group, 'total');
+  });
 })();

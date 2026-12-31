@@ -101,6 +101,33 @@ function createMockD1(options: { withBatch?: boolean; failSelect?: boolean; fail
       }
       throw new Error(`Unexpected SQL first: ${sql}`);
     },
+    async all<T = Record<string, unknown>>() {
+      queries.push({ sql, args });
+      if (options.failSelect) {
+        throw new Error("D1 select failure");
+      }
+      if (sql.includes("FROM page_stats_totals")) {
+        const isEn = !sql.includes("NOT LIKE ?");
+        const prefix = args[0] as string;
+        const excludePrefix = isEn ? null : (args[1] as string);
+        const limit = (isEn ? args[1] : args[2]) as number;
+        const likePrefix = prefix.replace(/%$/, "");
+        const notLikePrefix = excludePrefix ? excludePrefix.replace(/%$/, "") : null;
+        const sortHuman = sql.includes("ORDER BY human_total DESC");
+        const matched = [...totals.values()].filter((row) => {
+          if (!row.path.startsWith(likePrefix)) return false;
+          if (notLikePrefix && row.path.startsWith(notLikePrefix)) return false;
+          return sortHuman ? row.human_total > 0 : row.human_total + row.bot_total > 0;
+        });
+        matched.sort((a, b) =>
+          sortHuman
+            ? b.human_total - a.human_total || b.bot_total - a.bot_total
+            : b.human_total + b.bot_total - (a.human_total + a.bot_total) || b.human_total - a.human_total,
+        );
+        return { results: matched.slice(0, limit).map((row) => ({ ...row }) as T) };
+      }
+      throw new Error(`Unexpected SQL all: ${sql}`);
+    },
     async run() {
       if (options.syncThrowWrite && sql.startsWith("INSERT INTO")) {
         throw new Error("sync run failure");
@@ -627,4 +654,128 @@ test("markdown negotiation and MCP read_article record edge AI/MCP reads via wai
   );
   await c7.flush();
   assert.equal(mdFailDb.status, 200);
+});
+
+test("top page-stats separates CN/EN, excludes index/stale paths, and supports sort modes", async () => {
+  const mock = createMockD1();
+  mock.totals.set("/blogs/", {
+    path: "/blogs/",
+    human_total: 500,
+    bot_total: 500,
+    ai_bot_total: 250,
+    crawler_total: 250,
+    breakdown_json: "{}",
+    since_date: "2026-12-01",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
+  mock.totals.set("/blogs/00-global/", {
+    path: "/blogs/00-global/",
+    human_total: 400,
+    bot_total: 400,
+    ai_bot_total: 200,
+    crawler_total: 200,
+    breakdown_json: "{}",
+    since_date: "2026-12-01",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
+  mock.totals.set("/blogs/02-iac-devops/post-a/", {
+    path: "/blogs/02-iac-devops/post-a/",
+    human_total: 50,
+    bot_total: 200,
+    ai_bot_total: 100,
+    crawler_total: 100,
+    breakdown_json: "{}",
+    since_date: "2026-12-01",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
+  mock.totals.set("/blogs/00-global/post-b/", {
+    path: "/blogs/00-global/post-b/",
+    human_total: 120,
+    bot_total: 30,
+    ai_bot_total: 10,
+    crawler_total: 20,
+    breakdown_json: "{}",
+    since_date: "2026-12-02",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
+  mock.totals.set("/blogs/00-global/deleted-post/", {
+    path: "/blogs/00-global/deleted-post/",
+    human_total: 999,
+    bot_total: 999,
+    ai_bot_total: 500,
+    crawler_total: 499,
+    breakdown_json: "{}",
+    since_date: "2026-12-01",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
+  mock.totals.set("/blogs/en/00-global/post-en/", {
+    path: "/blogs/en/00-global/post-en/",
+    human_total: 40,
+    bot_total: 60,
+    ai_bot_total: 20,
+    crawler_total: 40,
+    breakdown_json: "{}",
+    since_date: "2026-12-03",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
+
+  const llmsZh = [
+    "# XWorkTech",
+    "- [全局观察](https://xworktech.com/blogs/00-global/index.md): desc",
+    "  - [文章 A](https://xworktech.com/blogs/02-iac-devops/post-a/index.md): desc",
+    "  - [文章 B](https://xworktech.com/blogs/00-global/post-b/index.md): desc",
+  ].join("\n");
+  const llmsEn = [
+    "# XWorkTech",
+    "  - [Post EN](https://xworktech.com/blogs/en/00-global/post-en/index.md): desc",
+  ].join("\n");
+
+  const fetchFn: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/blogs/en/llms.txt")) {
+      return new Response(llmsEn, { status: 200, headers: { "Content-Type": "text/plain" } });
+    }
+    if (url.endsWith("/blogs/llms.txt")) {
+      return new Response(llmsZh, { status: 200, headers: { "Content-Type": "text/plain" } });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const app = createApp({ cache: null, fetchFn });
+  const env = { CONTENT_STATS_DB: mock.db };
+
+  const zhTotal = await app.request("https://xworktech.com/blogs/_api/page-stats/top?lang=zh&sort=total&limit=6", {}, env);
+  assert.equal(zhTotal.status, 200);
+  const zhTotalJson = (await zhTotal.json()) as {
+    available: boolean;
+    lang: string;
+    sort: string;
+    items: Array<{ path: string; title: string; human: number; aiAndCrawlers: number; total: number }>;
+  };
+  assert.equal(zhTotalJson.available, true);
+  assert.equal(zhTotalJson.lang, "zh");
+  assert.deepEqual(
+    zhTotalJson.items.map((item) => item.path),
+    ["/blogs/02-iac-devops/post-a/", "/blogs/00-global/post-b/"],
+  );
+  assert.equal(zhTotalJson.items[0].title, "文章 A");
+  assert.equal(zhTotalJson.items[0].total, 250);
+
+  const zhHuman = await app.request("https://xworktech.com/blogs/_api/page-stats/top?lang=zh&sort=human&limit=6", {}, env);
+  const zhHumanJson = (await zhHuman.json()) as { items: Array<{ path: string; human: number }> };
+  assert.deepEqual(
+    zhHumanJson.items.map((item) => item.path),
+    ["/blogs/00-global/post-b/", "/blogs/02-iac-devops/post-a/"],
+  );
+
+  const enRes = await app.request("https://xworktech.com/blogs/_api/page-stats/top?lang=en&limit=6", {}, env);
+  const enJson = (await enRes.json()) as { items: Array<{ path: string; title: string }> };
+  assert.deepEqual(enJson.items.map((item) => item.path), ["/blogs/en/00-global/post-en/"]);
+  assert.equal(enJson.items[0].title, "Post EN");
+
+  const unbound = await app.request("https://xworktech.com/blogs/_api/page-stats/top", {}, {});
+  assert.equal(unbound.status, 200);
+  const unboundJson = (await unbound.json()) as { available: boolean; items: unknown[] };
+  assert.equal(unboundJson.available, false);
+  assert.deepEqual(unboundJson.items, []);
 });

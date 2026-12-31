@@ -13,6 +13,7 @@ import { LEGACY_DOC_REDIRECTS, resolveLegacyDocRedirect } from "./redirects.ts";
 export interface PageStatsD1Statement {
   bind(...values: unknown[]): PageStatsD1Statement;
   first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all?<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
   run(): Promise<unknown>;
 }
 
@@ -23,6 +24,7 @@ export interface PageStatsD1Database {
 
 export interface PageStatsEnv {
   CONTENT_STATS_DB?: PageStatsD1Database;
+  CONTENT_PAGES_ORIGIN?: string;
   CANONICAL_ORIGIN?: string;
 }
 
@@ -33,6 +35,7 @@ export interface WaitUntilContext {
 export interface PageStatsDeps {
   cache?: Cache | null;
   now?: () => Date;
+  fetchFn?: typeof fetch;
 }
 
 export type EdgeAiReadSource = "edge_ai_md" | "edge_mcp";
@@ -433,6 +436,312 @@ export function recordEdgeAiRead(
     }
   }
   void task;
+}
+
+export type TopStatsSort = "total" | "human";
+
+export interface TopPageStatsItem {
+  path: string;
+  title: string;
+  human: number;
+  aiAndCrawlers: number;
+  total: number;
+}
+
+export interface TopPageStatsResponse {
+  available: true;
+  section: "docs" | "blogs" | "ebooks";
+  lang: "zh" | "en";
+  sort: TopStatsSort;
+  items: TopPageStatsItem[];
+}
+
+interface PageStatsTotalsWithPathRow extends PageStatsTotalsRow {
+  path?: string | null;
+}
+
+const DEFAULT_PAGES_ORIGIN = "https://xworktech-content-pages.pages.dev";
+const TOP_CACHE_CONTROL = "public, max-age=300, s-maxage=900, stale-while-revalidate=3600";
+const LLMS_FETCH_TIMEOUT_MS = 4000;
+const BLOG_COLUMN_PATHS = new Set([
+  "/blogs/00-global/",
+  "/blogs/01-id-security/",
+  "/blogs/02-iac-devops/",
+  "/blogs/03-observability/",
+  "/blogs/04-infra-platform/",
+  "/blogs/05-data-ai/",
+  "/blogs/06-workshops/",
+  "/blogs/en/00-global/",
+  "/blogs/en/01-id-security/",
+  "/blogs/en/02-iac-devops/",
+  "/blogs/en/03-observability/",
+  "/blogs/en/04-infra-platform/",
+  "/blogs/en/05-data-ai/",
+  "/blogs/en/06-workshops/",
+]);
+
+const SECTION_HOMES = new Set([
+  "/docs/",
+  "/docs/en/",
+  "/blogs/",
+  "/blogs/en/",
+  "/ebooks/",
+  "/ebooks/en/",
+]);
+
+const LLMS_LINK_RE = /^\s*-\s+\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/;
+
+function parseSectionFromPathname(pathname: string): "docs" | "blogs" | "ebooks" | null {
+  if (pathname === "/docs/_api/page-stats/top") return "docs";
+  if (pathname === "/blogs/_api/page-stats/top") return "blogs";
+  if (pathname === "/ebooks/_api/page-stats/top") return "ebooks";
+  return null;
+}
+
+function parseLlmsTitles(markdown: string, section: "docs" | "blogs" | "ebooks", lang: "zh" | "en"): Map<string, string> {
+  const titles = new Map<string, string>();
+  const prefix = lang === "en" ? `/${section}/en/` : `/${section}/`;
+  const enPrefix = `/${section}/en/`;
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const match = LLMS_LINK_RE.exec(line);
+    if (!match) continue;
+    const rawTitle = match[1].replace(/\\([\[\]\\])/g, "$1").trim();
+    if (!rawTitle) continue;
+    let pathname: string;
+    try {
+      pathname = new URL(match[2]).pathname;
+    } catch {
+      continue;
+    }
+    if (pathname.endsWith("/index.md")) {
+      pathname = `${pathname.slice(0, -"/index.md".length)}/`;
+    } else if (STATIC_ASSET_RE.test(pathname)) {
+      continue;
+    }
+    if (!pathname.endsWith("/")) {
+      pathname = `${pathname}/`;
+    }
+    let decoded = pathname;
+    try {
+      decoded = decodeURIComponent(pathname);
+    } catch {
+      // Keep raw pathname if decoding fails.
+    }
+    if (!decoded.startsWith(prefix)) continue;
+    if (lang === "zh" && decoded.startsWith(enPrefix)) continue;
+    if (SECTION_HOMES.has(decoded) || BLOG_COLUMN_PATHS.has(decoded)) continue;
+    if (!titles.has(decoded)) {
+      titles.set(decoded, rawTitle);
+    }
+  }
+  return titles;
+}
+
+async function fetchSectionTitles(
+  section: "docs" | "blogs" | "ebooks",
+  lang: "zh" | "en",
+  env: PageStatsEnv | undefined,
+  fetchFn: typeof fetch,
+  cache: Cache | null,
+  ctx?: WaitUntilContext,
+): Promise<Map<string, string>> {
+  const pagesOrigin = (env?.CONTENT_PAGES_ORIGIN?.trim() || DEFAULT_PAGES_ORIGIN).replace(/\/+$/, "");
+  const llmsPath = lang === "en" ? `/${section}/en/llms.txt` : `/${section}/llms.txt`;
+  const llmsUrl = `${pagesOrigin}${llmsPath}`;
+  const cacheKey = new Request(`${llmsUrl}?edge-cache=popular-titles-v1`, { method: "GET" });
+
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        return parseLlmsTitles(await cached.text(), section, lang);
+      }
+    } catch {
+      // Fall through to live fetch.
+    }
+  }
+
+  const res = await fetchFn(llmsUrl, {
+    headers: { Accept: "text/plain, text/markdown;q=0.9, */*;q=0.1" },
+    signal: AbortSignal.timeout(LLMS_FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    return new Map();
+  }
+  const text = await res.text();
+  if (cache) {
+    const toCache = new Response(text, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": TOP_CACHE_CONTROL,
+      },
+    });
+    const putPromise = cache.put(cacheKey, toCache).catch(() => {});
+    if (ctx) {
+      try {
+        ctx.waitUntil(putPromise);
+      } catch {
+        void putPromise;
+      }
+    } else {
+      void putPromise;
+    }
+  }
+  return parseLlmsTitles(text, section, lang);
+}
+
+const SELECT_TOP_SQL: Record<"zh" | "en", Record<TopStatsSort, string>> = {
+  zh: {
+    total:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE path LIKE ? AND path NOT LIKE ? AND (human_total + bot_total) > 0 " +
+      "ORDER BY (human_total + bot_total) DESC, human_total DESC LIMIT ?",
+    human:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE path LIKE ? AND path NOT LIKE ? AND human_total > 0 " +
+      "ORDER BY human_total DESC, bot_total DESC LIMIT ?",
+  },
+  en: {
+    total:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE path LIKE ? AND (human_total + bot_total) > 0 " +
+      "ORDER BY (human_total + bot_total) DESC, human_total DESC LIMIT ?",
+    human:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE path LIKE ? AND human_total > 0 " +
+      "ORDER BY human_total DESC, bot_total DESC LIMIT ?",
+  },
+};
+
+export async function handleTopPageStatsRequest(
+  request: Request,
+  env: PageStatsEnv | undefined,
+  ctx?: WaitUntilContext,
+  deps: PageStatsDeps = {},
+): Promise<Response> {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: pageStatsCorsHeaders() });
+  }
+
+  const reqUrl = new URL(request.url);
+  const section = parseSectionFromPathname(reqUrl.pathname);
+  if (!section) {
+    return jsonResponse({ error: "invalid top stats endpoint" }, 400, { "Cache-Control": "no-store" });
+  }
+
+  const db = env?.CONTENT_STATS_DB;
+  if (!db || typeof db.prepare !== "function") {
+    return jsonResponse({ available: false, section, items: [] }, 200, { "Cache-Control": "no-store" });
+  }
+
+  const langParam = (reqUrl.searchParams.get("lang") || "zh").trim().toLowerCase();
+  const lang: "zh" | "en" = langParam === "en" ? "en" : "zh";
+  const sortParam = (reqUrl.searchParams.get("sort") || "total").trim().toLowerCase();
+  const sort: TopStatsSort = sortParam === "human" ? "human" : "total";
+  const rawLimit = Number(reqUrl.searchParams.get("limit") || "8");
+  const limit = Number.isFinite(rawLimit) ? Math.min(20, Math.max(1, Math.floor(rawLimit))) : 8;
+  const queryLimit = Math.min(200, Math.max(limit * 8, 60));
+
+  const head = request.method === "HEAD";
+  const cache = deps.cache === undefined ? getDefaultEdgeCache() : deps.cache;
+  const cacheUrl = new URL(`${reqUrl.origin}${reqUrl.pathname}`);
+  cacheUrl.searchParams.set("lang", lang);
+  cacheUrl.searchParams.set("sort", sort);
+  cacheUrl.searchParams.set("limit", String(limit));
+  cacheUrl.searchParams.set("v", "1");
+  const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
+
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const hitHeaders = new Headers(cached.headers);
+        hitHeaders.set("X-Cache-Status", "HIT");
+        return new Response(head ? null : cached.body, { status: cached.status, headers: hitHeaders });
+      }
+    } catch {
+      // Fall through to D1 query.
+    }
+  }
+
+  const fetchFn = deps.fetchFn ?? fetch;
+  let rows: PageStatsTotalsWithPathRow[] = [];
+  let titles: Map<string, string>;
+
+  try {
+    const stmt =
+      lang === "en"
+        ? db.prepare(SELECT_TOP_SQL.en[sort]).bind(`/${section}/en/%`, queryLimit)
+        : db.prepare(SELECT_TOP_SQL.zh[sort]).bind(`/${section}/%`, `/${section}/en/%`, queryLimit);
+
+    if (typeof stmt.all !== "function") {
+      return jsonResponse({ available: false, section, items: [] }, 200, { "Cache-Control": "no-store" });
+    }
+
+    const [d1Result, titleMap] = await Promise.all([
+      stmt.all<PageStatsTotalsWithPathRow>(),
+      fetchSectionTitles(section, lang, env, fetchFn, cache, ctx).catch(() => new Map<string, string>()),
+    ]);
+    rows = Array.isArray(d1Result?.results) ? d1Result.results : [];
+    titles = titleMap;
+  } catch {
+    return jsonResponse({ available: false, section, items: [] }, 200, { "Cache-Control": "no-store" });
+  }
+
+  const items: TopPageStatsItem[] = [];
+  for (const row of rows) {
+    if (items.length >= limit) break;
+    const rawPath = typeof row.path === "string" ? row.path : "";
+    if (!rawPath || SECTION_HOMES.has(rawPath) || BLOG_COLUMN_PATHS.has(rawPath)) continue;
+    const title = titles.get(rawPath);
+    if (!title) continue;
+    const human = toNonNegInt(row.human_total);
+    const aiBot = toNonNegInt(row.ai_bot_total);
+    const crawler = toNonNegInt(row.crawler_total);
+    const botTotal = toNonNegInt(row.bot_total);
+    const aiAndCrawlers = Math.max(botTotal, aiBot + crawler);
+    items.push({
+      path: rawPath,
+      title,
+      human,
+      aiAndCrawlers,
+      total: human + aiAndCrawlers,
+    });
+  }
+
+  const payload: TopPageStatsResponse = {
+    available: true,
+    section,
+    lang,
+    sort,
+    items,
+  };
+  const body = JSON.stringify(payload);
+  const headers = pageStatsCorsHeaders({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": items.length > 0 ? TOP_CACHE_CONTROL : EMPTY_CACHE_CONTROL,
+    "X-Content-Edge": "cf-worker-page-stats",
+    "X-Cache-Status": "MISS",
+  });
+
+  if (cache && request.method === "GET") {
+    const toCache = new Response(body, { status: 200, headers: new Headers(headers) });
+    const putPromise = cache.put(cacheKey, toCache).catch(() => {});
+    if (ctx) {
+      try {
+        ctx.waitUntil(putPromise);
+      } catch {
+        void putPromise;
+      }
+    } else {
+      void putPromise;
+    }
+  }
+
+  return new Response(head ? null : body, { status: 200, headers });
 }
 
 // Compile-time guard: ensure real Cloudflare Workers D1Database satisfies PageStatsD1Database.

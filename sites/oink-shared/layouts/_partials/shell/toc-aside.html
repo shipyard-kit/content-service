@@ -76,6 +76,7 @@
       {{ partial "backlinks.html" (dict "page" $p "sources" .) }}
       {{- end }}
       {{ $taxonomyHTML }}
+      {{ partial "shell/popular-posts.html" $p }}
     </div>
   </div>
 </aside>
