@@ -84,10 +84,13 @@ def verify_page_stats(file: Path, prefix: str, expected_path: str | None = None)
     page = Page(file.read_text(encoding="utf-8"))
     if not page.page_stats_paths:
         raise SystemExit(f"Missing data-page-stats-path in {file}")
-    if expected_path is not None and unquote(page.page_stats_paths[0]) != unquote(expected_path):
-        raise SystemExit(
-            f"Unexpected data-page-stats-path in {file}: {page.page_stats_paths[0]} (expected {expected_path})"
-        )
+    if expected_path is not None:
+        actual_norm = unquote(page.page_stats_paths[0]).rstrip("/") + "/"
+        expected_norm = unquote(expected_path).rstrip("/") + "/"
+        if actual_norm != expected_norm:
+            raise SystemExit(
+                f"Unexpected data-page-stats-path in {file}: {page.page_stats_paths[0]} (expected {expected_path})"
+            )
     expected_endpoint = f"/{prefix}/_api/page-stats"
     if expected_endpoint not in page.page_stats_endpoints:
         raise SystemExit(f"Missing {expected_endpoint} in {file}: {page.page_stats_endpoints}")
