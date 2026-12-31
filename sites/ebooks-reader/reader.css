@@ -193,8 +193,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .reader-stats[hidden] { display: none; }
+.reader-stats__label { font-weight: 500; }
 .reader-stats__item { display: inline-flex; align-items: baseline; gap: .25rem; white-space: nowrap; }
-.reader-stats__value { font-weight: 500; }
+.reader-stats__value { font-weight: 500; transition: color .4s ease; }
+.reader-stats__value.is-updated { color: var(--accent); }
 .reader-stats__sep { opacity: .55; }
 @media print { .reader-stats { display: none !important; } }
 body.native-mode .tb-center, body.native-mode #zoom-in, body.native-mode #zoom-out, body.native-mode #fit-width, body.native-mode #fit-page, body.native-mode #toggle-outline { display: none; }

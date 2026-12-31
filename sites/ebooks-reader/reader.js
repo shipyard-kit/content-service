@@ -322,26 +322,49 @@ function formatStatNum(value) {
   }
 }
 
-async function loadPageStats(slug) {
+const PAGE_STATS_REFRESH_MS = 60000;
+let pageStatsTimer = null;
+let pageStatsSlug = "";
+let pageStatsLastAt = 0;
+
+function flashStat(node) {
+  if (!node) return;
+  node.classList.remove("is-updated");
+  void node.offsetWidth;
+  node.classList.add("is-updated");
+  clearTimeout(node._psFlash);
+  node._psFlash = setTimeout(() => node.classList.remove("is-updated"), 1200);
+}
+
+async function fetchPageStats(slug, isRefresh = false) {
   const el = els.pageStats;
   if (!el || !slug) return;
+  pageStatsLastAt = Date.now();
   const endpoint = el.dataset.pageStatsEndpoint || "/ebooks/_api/page-stats";
   const statsPath = (lang === "en" ? "/ebooks/en/" : "/ebooks/") + slug + "/";
   el.dataset.pageStatsPath = statsPath;
   try {
-    const res = await fetch(endpoint + "?path=" + encodeURIComponent(statsPath), { credentials: "same-origin" });
+    const opts = { credentials: "same-origin" };
+    if (isRefresh) opts.cache = "no-cache";
+    const res = await fetch(endpoint + "?path=" + encodeURIComponent(statsPath), opts);
     if (!res.ok) return;
     const data = await res.json();
     if (!data || data.available !== true) return;
+    const hVal = Math.max(0, Math.floor(Number(data.human) || 0));
+    const bVal = Math.max(0, Math.floor(Number(data.aiAndCrawlers) || 0));
+    const prevH = el.dataset.psH !== undefined ? Number(el.dataset.psH) : null;
+    const prevB = el.dataset.psB !== undefined ? Number(el.dataset.psB) : null;
     const hEl = el.querySelector('[data-stat="human"]');
     const bEl = el.querySelector('[data-stat="bot"]');
-    if (hEl) hEl.textContent = formatStatNum(data.human);
-    if (bEl) bEl.textContent = formatStatNum(data.aiAndCrawlers);
+    if (hEl) { hEl.textContent = formatStatNum(hVal); if (prevH !== null && hVal > prevH) flashStat(hEl); }
+    if (bEl) { bEl.textContent = formatStatNum(bVal); if (prevB !== null && bVal > prevB) flashStat(bEl); }
+    el.dataset.psH = String(hVal);
+    el.dataset.psB = String(bVal);
 
     const isEN = lang === "en";
+    if (el.dataset.psBase === undefined) el.dataset.psBase = el.getAttribute("title") || "";
     const tip = [];
-    const base = el.getAttribute("title");
-    if (base) tip.push(base);
+    if (el.dataset.psBase) tip.push(el.dataset.psBase);
     if (data.breakdown && typeof data.breakdown === "object" && (data.breakdown.aiBot != null || data.breakdown.crawler != null)) {
       tip.push(`AI Bot ${formatStatNum(data.breakdown.aiBot)} / ${isEN ? "Crawler" : "爬虫"} ${formatStatNum(data.breakdown.crawler)}`);
     }
@@ -354,6 +377,24 @@ async function loadPageStats(slug) {
     el.hidden = false;
   } catch { /* keep hidden when stats API is unavailable */ }
 }
+
+function loadPageStats(slug) {
+  if (!els.pageStats || !slug) return;
+  pageStatsSlug = slug;
+  if (pageStatsTimer) clearInterval(pageStatsTimer);
+  fetchPageStats(slug, false);
+  pageStatsTimer = setInterval(() => {
+    if (document.visibilityState !== "hidden" && pageStatsSlug) {
+      fetchPageStats(pageStatsSlug, true);
+    }
+  }, PAGE_STATS_REFRESH_MS);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "hidden" && pageStatsSlug && Date.now() - pageStatsLastAt >= PAGE_STATS_REFRESH_MS) {
+    fetchPageStats(pageStatsSlug, true);
+  }
+});
 
 // ---------- boot ----------
 async function probePdf(url) {
