@@ -107,18 +107,42 @@ function createMockD1(options: { withBatch?: boolean; failSelect?: boolean; fail
         throw new Error("D1 select failure");
       }
       if (sql.includes("FROM page_stats_totals")) {
-        const isEn = !sql.includes("NOT LIKE ?");
-        const prefix = args[0] as string;
-        const excludePrefix = isEn ? null : (args[1] as string);
-        const limit = (isEn ? args[1] : args[2]) as number;
-        const likePrefix = prefix.replace(/%$/, "");
-        const notLikePrefix = excludePrefix ? excludePrefix.replace(/%$/, "") : null;
         const sortHuman = sql.includes("ORDER BY human_total DESC");
-        const matched = [...totals.values()].filter((row) => {
-          if (!row.path.startsWith(likePrefix)) return false;
-          if (notLikePrefix && row.path.startsWith(notLikePrefix)) return false;
-          return sortHuman ? row.human_total > 0 : row.human_total + row.bot_total > 0;
-        });
+        const isEnBlogs = sql.includes("(path LIKE ? OR path LIKE ?)");
+        const isZhBlogs = sql.includes("AND path NOT LIKE ? AND path NOT LIKE ?");
+        const isEn = !sql.includes("NOT LIKE ?");
+        let matched: TotalsRow[];
+        let limit: number;
+        if (isEnBlogs) {
+          const enPrefix = (args[0] as string).replace(/%$/, "");
+          const suffix = (args[1] as string).replace(/^.*%/, "");
+          limit = args[2] as number;
+          matched = [...totals.values()].filter((row) => {
+            if (!row.path.startsWith(enPrefix) && !row.path.endsWith(suffix)) return false;
+            return sortHuman ? row.human_total > 0 : row.human_total + row.bot_total > 0;
+          });
+        } else if (isZhBlogs) {
+          const likePrefix = (args[0] as string).replace(/%$/, "");
+          const notLikePrefix = (args[1] as string).replace(/%$/, "");
+          const notLikeSuffix = (args[2] as string).replace(/^.*%/, "");
+          limit = args[3] as number;
+          matched = [...totals.values()].filter((row) => {
+            if (!row.path.startsWith(likePrefix)) return false;
+            if (row.path.startsWith(notLikePrefix) || row.path.endsWith(notLikeSuffix)) return false;
+            return sortHuman ? row.human_total > 0 : row.human_total + row.bot_total > 0;
+          });
+        } else {
+          const prefix = args[0] as string;
+          const excludePrefix = isEn ? null : (args[1] as string);
+          limit = (isEn ? args[1] : args[2]) as number;
+          const likePrefix = prefix.replace(/%$/, "");
+          const notLikePrefix = excludePrefix ? excludePrefix.replace(/%$/, "") : null;
+          matched = [...totals.values()].filter((row) => {
+            if (!row.path.startsWith(likePrefix)) return false;
+            if (notLikePrefix && row.path.startsWith(notLikePrefix)) return false;
+            return sortHuman ? row.human_total > 0 : row.human_total + row.bot_total > 0;
+          });
+        }
         matched.sort((a, b) =>
           sortHuman
             ? b.human_total - a.human_total || b.bot_total - a.bot_total
@@ -718,15 +742,27 @@ test("top page-stats separates CN/EN, excludes index/stale paths, and supports s
     since_date: "2026-12-03",
     updated_at: "2026-12-31T00:00:00Z",
   });
+  mock.totals.set("/blogs/00-global/essays/post-suffix.en/", {
+    path: "/blogs/00-global/essays/post-suffix.en/",
+    human_total: 80,
+    bot_total: 90,
+    ai_bot_total: 50,
+    crawler_total: 40,
+    breakdown_json: "{}",
+    since_date: "2026-12-03",
+    updated_at: "2026-12-31T00:00:00Z",
+  });
 
   const llmsZh = [
     "# XWorkTech",
     "- [全局观察](https://xworktech.com/blogs/00-global/index.md): desc",
     "  - [文章 A](https://xworktech.com/blogs/02-iac-devops/post-a/index.md): desc",
     "  - [文章 B](https://xworktech.com/blogs/00-global/post-b/index.md): desc",
+    "  - [Should Exclude EN Suffix](https://xworktech.com/blogs/00-global/essays/post-suffix.en/index.md): desc",
   ].join("\n");
   const llmsEn = [
     "# XWorkTech",
+    "  - [Post Suffix EN](https://xworktech.com/blogs/00-global/essays/post-suffix.en/index.md): desc",
     "  - [Post EN](https://xworktech.com/blogs/en/00-global/post-en/index.md): desc",
   ].join("\n");
 
@@ -770,8 +806,12 @@ test("top page-stats separates CN/EN, excludes index/stale paths, and supports s
 
   const enRes = await app.request("https://xworktech.com/blogs/_api/page-stats/top?lang=en&limit=6", {}, env);
   const enJson = (await enRes.json()) as { items: Array<{ path: string; title: string }> };
-  assert.deepEqual(enJson.items.map((item) => item.path), ["/blogs/en/00-global/post-en/"]);
-  assert.equal(enJson.items[0].title, "Post EN");
+  assert.deepEqual(
+    enJson.items.map((item) => item.path),
+    ["/blogs/00-global/essays/post-suffix.en/", "/blogs/en/00-global/post-en/"],
+  );
+  assert.equal(enJson.items[0].title, "Post Suffix EN");
+  assert.equal(enJson.items[1].title, "Post EN");
 
   const unbound = await app.request("https://xworktech.com/blogs/_api/page-stats/top", {}, {});
   assert.equal(unbound.status, 200);
