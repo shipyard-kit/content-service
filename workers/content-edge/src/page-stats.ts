@@ -500,7 +500,7 @@ function parseSectionFromPathname(pathname: string): "docs" | "blogs" | "ebooks"
 
 function parseLlmsTitles(markdown: string, section: "docs" | "blogs" | "ebooks", lang: "zh" | "en"): Map<string, string> {
   const titles = new Map<string, string>();
-  const prefix = lang === "en" ? `/${section}/en/` : `/${section}/`;
+  const prefix = `/${section}/`;
   const enPrefix = `/${section}/en/`;
 
   for (const line of markdown.split(/\r?\n/)) {
@@ -528,8 +528,13 @@ function parseLlmsTitles(markdown: string, section: "docs" | "blogs" | "ebooks",
     } catch {
       // Keep raw pathname if decoding fails.
     }
-    if (!decoded.startsWith(prefix)) continue;
-    if (lang === "zh" && decoded.startsWith(enPrefix)) continue;
+    const isEnBlogSuffix = section === "blogs" && /\.en\/$/i.test(decoded);
+    if (lang === "en") {
+      // English blog articles live at /blogs/<col>/.../<slug>.en/ rather than /blogs/en/...
+      if (!decoded.startsWith(enPrefix) && !(decoded.startsWith(prefix) && isEnBlogSuffix)) continue;
+    } else {
+      if (!decoded.startsWith(prefix) || decoded.startsWith(enPrefix) || isEnBlogSuffix) continue;
+    }
     if (SECTION_HOMES.has(decoded) || BLOG_COLUMN_PATHS.has(decoded)) continue;
     if (!titles.has(decoded)) {
       titles.set(decoded, rawTitle);
@@ -593,7 +598,7 @@ async function fetchSectionTitles(
   return parseLlmsTitles(text, section, lang);
 }
 
-const SELECT_TOP_SQL: Record<"zh" | "en", Record<TopStatsSort, string>> = {
+const SELECT_TOP_SQL: Record<"zh" | "en" | "zh_blogs" | "en_blogs", Record<TopStatsSort, string>> = {
   zh: {
     total:
       "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
@@ -604,6 +609,16 @@ const SELECT_TOP_SQL: Record<"zh" | "en", Record<TopStatsSort, string>> = {
       "WHERE path LIKE ? AND path NOT LIKE ? AND human_total > 0 " +
       "ORDER BY human_total DESC, bot_total DESC LIMIT ?",
   },
+  zh_blogs: {
+    total:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE path LIKE ? AND path NOT LIKE ? AND path NOT LIKE ? AND (human_total + bot_total) > 0 " +
+      "ORDER BY (human_total + bot_total) DESC, human_total DESC LIMIT ?",
+    human:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE path LIKE ? AND path NOT LIKE ? AND path NOT LIKE ? AND human_total > 0 " +
+      "ORDER BY human_total DESC, bot_total DESC LIMIT ?",
+  },
   en: {
     total:
       "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
@@ -612,6 +627,16 @@ const SELECT_TOP_SQL: Record<"zh" | "en", Record<TopStatsSort, string>> = {
     human:
       "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
       "WHERE path LIKE ? AND human_total > 0 " +
+      "ORDER BY human_total DESC, bot_total DESC LIMIT ?",
+  },
+  en_blogs: {
+    total:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE (path LIKE ? OR path LIKE ?) AND (human_total + bot_total) > 0 " +
+      "ORDER BY (human_total + bot_total) DESC, human_total DESC LIMIT ?",
+    human:
+      "SELECT path, human_total, bot_total, ai_bot_total, crawler_total FROM page_stats_totals " +
+      "WHERE (path LIKE ? OR path LIKE ?) AND human_total > 0 " +
       "ORDER BY human_total DESC, bot_total DESC LIMIT ?",
   },
 };
@@ -651,7 +676,7 @@ export async function handleTopPageStatsRequest(
   cacheUrl.searchParams.set("lang", lang);
   cacheUrl.searchParams.set("sort", sort);
   cacheUrl.searchParams.set("limit", String(limit));
-  cacheUrl.searchParams.set("v", "1");
+  cacheUrl.searchParams.set("v", "2");
   const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
 
   if (cache) {
@@ -673,9 +698,13 @@ export async function handleTopPageStatsRequest(
 
   try {
     const stmt =
-      lang === "en"
-        ? db.prepare(SELECT_TOP_SQL.en[sort]).bind(`/${section}/en/%`, queryLimit)
-        : db.prepare(SELECT_TOP_SQL.zh[sort]).bind(`/${section}/%`, `/${section}/en/%`, queryLimit);
+      section === "blogs"
+        ? lang === "en"
+          ? db.prepare(SELECT_TOP_SQL.en_blogs[sort]).bind("/blogs/en/%", "/blogs/%.en/", queryLimit)
+          : db.prepare(SELECT_TOP_SQL.zh_blogs[sort]).bind("/blogs/%", "/blogs/en/%", "/blogs/%.en/", queryLimit)
+        : lang === "en"
+          ? db.prepare(SELECT_TOP_SQL.en[sort]).bind(`/${section}/en/%`, queryLimit)
+          : db.prepare(SELECT_TOP_SQL.zh[sort]).bind(`/${section}/%`, `/${section}/en/%`, queryLimit);
 
     if (typeof stmt.all !== "function") {
       return jsonResponse({ available: false, section, items: [] }, 200, { "Cache-Control": "no-store" });
