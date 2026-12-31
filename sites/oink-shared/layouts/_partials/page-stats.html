@@ -1,0 +1,22 @@
+{{- $format := lower (.Store.Get "tdOutputFormat" | default "html") -}}
+{{- $rel := .RelPermalink | default "" -}}
+{{- $section := "" -}}
+{{- if hasPrefix $rel "/docs/" -}}
+  {{- $section = "docs" -}}
+{{- else if hasPrefix $rel "/blogs/" -}}
+  {{- $section = "blogs" -}}
+{{- else if hasPrefix $rel "/ebooks/" -}}
+  {{- $section = "ebooks" -}}
+{{- end -}}
+{{- if and (eq $format "html") $section -}}
+  {{- $isEN := eq .Site.Language.Lang "en" -}}
+  {{- $endpoint := printf "/%s/_api/page-stats" $section -}}
+  {{- $tooltip := cond $isEN "Cumulative views (counted per language page)" "累积阅读（中英文页面独立统计）" -}}
+  {{- $humanLabel := cond $isEN "Human readers" "人类阅读" -}}
+  {{- $botLabel := cond $isEN "AI & Crawlers" "AI 与爬虫" -}}
+<aside class="xw-page-stats d-print-none" data-page-stats data-page-stats-path="{{ $rel }}" data-page-stats-endpoint="{{ $endpoint }}" data-page-stats-lang="{{ cond $isEN "en" "zh" }}" title="{{ $tooltip }}" aria-label="{{ $tooltip }}" hidden>
+  <span class="xw-page-stats__item">{{ $humanLabel }} <span class="xw-page-stats__value" data-stat="human">—</span></span>
+  <span class="xw-page-stats__sep" aria-hidden="true">·</span>
+  <span class="xw-page-stats__item">{{ $botLabel }} <span class="xw-page-stats__value" data-stat="bot">—</span></span>
+</aside>
+{{- end -}}

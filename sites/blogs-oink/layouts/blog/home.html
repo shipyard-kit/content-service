@@ -70,6 +70,7 @@
       </div>
     </div>
   </aside>
+  {{ partial "page-stats.html" . }}
   {{ range $templates }}
     {{ if ne .key $name }}
       <template data-blog-layout-option="{{ .key }}">{{ partial .partial $context }}</template>

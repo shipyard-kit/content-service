@@ -2,6 +2,12 @@ import { Hono, type Context } from "hono";
 import { resolveLegacyDocRedirect } from "./redirects.ts";
 import { buildMcpServerCard, getMcpMode, handleMcpRequest, mcpCorsHeaders } from "./mcp.ts";
 import { handleEbookPdf, matchEbookPdfPath, type EbookPdfBucket } from "./ebook-pdf.ts";
+import {
+  handlePageStatsRequest,
+  recordEdgeAiRead,
+  type PageStatsD1Database,
+  type WaitUntilContext,
+} from "./page-stats.ts";
 
 export interface ContentEdgeEnv {
   CONTENT_PAGES_ORIGIN?: string;
@@ -12,11 +18,14 @@ export interface ContentEdgeEnv {
   EBOOKS_PDF_BUCKET?: EbookPdfBucket;
   /** Optional public R2 (or S3-compatible) base URL holding e-book PDFs. */
   EBOOKS_PDF_R2_BASE_URL?: string;
+  /** Optional Cloudflare D1 database for cumulative page view statistics. */
+  CONTENT_STATS_DB?: PageStatsD1Database;
 }
 
 export interface ContentEdgeDeps {
   fetchFn?: typeof fetch;
   cache?: Cache | null;
+  now?: () => Date;
 }
 
 const DEFAULT_PAGES_ORIGIN = "https://xworktech-content-pages.pages.dev";
@@ -184,9 +193,18 @@ function getDefaultEdgeCache(): Cache | null {
   }
 }
 
+function getExecutionCtx(c: Context<{ Bindings: ContentEdgeEnv }>): WaitUntilContext | undefined {
+  try {
+    return c.executionCtx;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createApp(deps: ContentEdgeDeps = {}) {
   const app = new Hono<{ Bindings: ContentEdgeEnv }>();
   const fetchFn = deps.fetchFn ?? fetch;
+  const nowFn = deps.now ?? (() => new Date());
 
   app.get("/healthz", (c) =>
     c.json({
@@ -243,6 +261,7 @@ export function createApp(deps: ContentEdgeDeps = {}) {
       canonicalOrigin: getCanonicalOrigin(c.env),
       originUrl: c.env?.MCP_ORIGIN_URL?.trim() || undefined,
       originTimeoutMs: rawTimeout && Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : undefined,
+      onArticleRead: (articlePath) => recordEdgeAiRead(c.env, getExecutionCtx(c), articlePath, "edge_mcp", nowFn),
     });
   });
 
@@ -289,6 +308,14 @@ export function createApp(deps: ContentEdgeDeps = {}) {
         if (cached) {
           const hitHeaders = new Headers(cached.headers);
           hitHeaders.set("X-Cache-Status", "HIT");
+          if (
+            wantsMarkdown &&
+            !head &&
+            cached.status === 200 &&
+            /^text\/markdown/i.test(cached.headers.get("Content-Type") ?? "")
+          ) {
+            recordEdgeAiRead(c.env, getExecutionCtx(c), cleanPath, "edge_ai_md", nowFn);
+          }
           return new Response(head ? null : cached.body, { status: cached.status, headers: hitHeaders });
         }
       } catch {
@@ -337,6 +364,9 @@ export function createApp(deps: ContentEdgeDeps = {}) {
             "x-markdown-tokens": String(estimateMarkdownTokens(mdBytes.byteLength)),
           });
           const mdResponse = new Response(head ? null : mdBytes, { status: 200, headers: mdHeaders });
+          if (!head) {
+            recordEdgeAiRead(c.env, getExecutionCtx(c), cleanPath, "edge_ai_md", nowFn);
+          }
           await writeCache(mdResponse);
           return mdResponse;
         }
@@ -411,6 +441,14 @@ export function createApp(deps: ContentEdgeDeps = {}) {
 
     return response;
   };
+
+  // Cumulative page view stats API mounted under Fluxgate-routed prefixes.
+  // Registered before static Pages handlers and legacy redirects.
+  app.on(
+    ["GET", "HEAD", "OPTIONS"],
+    ["/docs/_api/page-stats", "/blogs/_api/page-stats", "/ebooks/_api/page-stats"],
+    (c) => handlePageStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn }),
+  );
 
   // Canonical trailing-slash redirects for the three content homes, and legacy
   // /<site>/zh(/) language roots (Chinese is the default language served at the

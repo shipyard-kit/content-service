@@ -1,0 +1,90 @@
+name: Sync Page View Stats (GA4 + Cloudflare -> D1)
+
+on:
+  schedule:
+    - cron: "25 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill_from:
+        description: "Optional UTC start date (YYYY-MM-DD) for historical backfill; empty uses default incremental [T-2, T]"
+        required: false
+        type: string
+      recompute_all:
+        description: "Recompute page_stats_totals for all paths stored in D1"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "Fetch and compute totals without writing to D1"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Sync cumulative page view stats into D1
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency:
+      group: content-service-page-stats-sync
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out content-service
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+
+      - name: Authenticate to Vault and fetch Cloudflare & GA4 credentials
+        uses: hashicorp/vault-action@v4
+        with:
+          url: https://vault.svc.plus
+          method: jwt
+          role: github-actions-content-service-edge-prod
+          jwtGithubAudience: vault
+          secrets: |
+            kv/data/prod/serverless/cloudflare CLOUDFLARE_ACCOUNT_ID | CLOUDFLARE_ACCOUNT_ID ;
+            kv/data/prod/serverless/cloudflare CLOUDFLARE_API_TOKEN | CLOUDFLARE_API_TOKEN ;
+            kv/data/prod/platform/gcp/ga4-content-stats service_account_json | GA4_SERVICE_ACCOUNT_JSON ;
+            kv/data/prod/platform/gcp/ga4-content-stats ga4_property_id | GA4_PROPERTY_ID
+
+      - name: Run stats-sync
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ env.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_D1_DATABASE_ID: "e4389049-1f87-411e-83f7-4c2cb434f1d6"
+          # Real Cloudflare Web Analytics site_tags (NOT site_tokens):
+          # xworktech.com, xworkmate.com, xworkmate.svc.plus
+          CLOUDFLARE_SITE_TAGS: "ce0e67182aaa4fc29e98e32570ad294e,57d777d5dc18460bb23a6a09ed78aec0,576efddbc46d4252b60e7a28eb4fa809"
+          # xworktech.com, xworkmate.com
+          CLOUDFLARE_ZONE_IDS: "a342f194bf4f598ee62709ea2e4c885d,be406bf7e094a41e74c31ba53ab4a76e"
+          GA4_PROPERTY_ID: ${{ env.GA4_PROPERTY_ID || '566401945' }}
+          GA4_SERVICE_ACCOUNT_JSON: ${{ env.GA4_SERVICE_ACCOUNT_JSON }}
+          BACKFILL_FROM: ${{ inputs.backfill_from }}
+          RECOMPUTE_ALL: ${{ inputs.recompute_all }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "${BACKFILL_FROM:-}" ]]; then
+            [[ "$BACKFILL_FROM" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || {
+              echo "Invalid backfill_from format (expected YYYY-MM-DD)" >&2
+              exit 1
+            }
+            args+=("--backfill-from=${BACKFILL_FROM}")
+          fi
+          if [[ "${RECOMPUTE_ALL:-false}" == "true" ]]; then
+            args+=("--recompute-all")
+          fi
+          if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            args+=("--dry-run")
+          fi
+          go run ./cmd/stats-sync "${args[@]}"

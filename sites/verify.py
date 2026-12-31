@@ -28,10 +28,16 @@ class Page(HTMLParser):
         self.translations = set()
         self.template = None
         self.template_options = set()
+        self.page_stats_paths = []
+        self.page_stats_endpoints = []
         self.feed(source)
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if attrs.get("data-page-stats-path"):
+            self.page_stats_paths.append(attrs["data-page-stats-path"])
+        if attrs.get("data-page-stats-endpoint"):
+            self.page_stats_endpoints.append(attrs["data-page-stats-endpoint"])
         if attrs.get("data-blog-template"):
             self.template = attrs["data-blog-template"]
         if tag == "template" and attrs.get("data-blog-layout-option"):
@@ -74,6 +80,24 @@ def verify_section_assets(root: Path, prefix: str):
                 raise SystemExit(f"Root-relative asset leak in {css}: {value}")
 
 
+def verify_page_stats(file: Path, prefix: str, expected_path: str | None = None):
+    page = Page(file.read_text(encoding="utf-8"))
+    if not page.page_stats_paths:
+        raise SystemExit(f"Missing data-page-stats-path in {file}")
+    if expected_path is not None:
+        actual_norm = unquote(page.page_stats_paths[0]).rstrip("/") + "/"
+        expected_norm = unquote(expected_path).rstrip("/") + "/"
+        if actual_norm != expected_norm:
+            raise SystemExit(
+                f"Unexpected data-page-stats-path in {file}: {page.page_stats_paths[0]} (expected {expected_path})"
+            )
+    expected_endpoint = f"/{prefix}/_api/page-stats"
+    if expected_endpoint not in page.page_stats_endpoints:
+        raise SystemExit(f"Missing {expected_endpoint} in {file}: {page.page_stats_endpoints}")
+    if not any(re.search(r"/js/page-stats\.[^/\"']+\.js$", asset) for asset in page.assets):
+        raise SystemExit(f"Missing fingerprinted page-stats JS asset in {file}")
+
+
 def verify_blogs(root: Path, blog_report: dict, template: str):
     def path_for(route: str) -> Path:
         return root / unquote(route.lstrip("/"))
@@ -90,6 +114,7 @@ def verify_blogs(root: Path, blog_report: dict, template: str):
             raise SystemExit(f"blogs/{prefix} rendered {home.template}, expected {template}")
         if home.template_options != {"journal", "topics", "reading"} - {template}:
             raise SystemExit(f"blogs/{prefix} missing alternative blog templates")
+        verify_page_stats(blogs / prefix / "index.html", "blogs", f"/blogs/{prefix}")
 
     if sum(blog_report["articles"].values()) != len(set(blog_report["pages"].values())):
         raise SystemExit("Two knowledge blog files share the same public URL")
@@ -98,6 +123,7 @@ def verify_blogs(root: Path, blog_report: dict, template: str):
     for route in blog_report["pages"].values():
         file = require(path_for(route) / "index.html")
         require(path_for(route) / "index.md")
+        verify_page_stats(file, "blogs", route)
         page = Page(file.read_text(encoding="utf-8"))
         if not page.canonical or unquote(page.canonical) != unquote(f"https://{CANONICAL_HOST}{route}"):
             raise SystemExit(f"Unexpected canonical for {route}: {page.canonical}")
@@ -110,6 +136,10 @@ def verify_blogs(root: Path, blog_report: dict, template: str):
 
 def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None, require_full_parity: bool = False):
     verify_section_assets(root, "docs")
+    for prefix in ("", "en/"):
+        doc_home = root / "docs" / prefix / "index.html"
+        if doc_home.is_file():
+            verify_page_stats(doc_home, "docs", f"/docs/{prefix}")
     sitemap = ElementTree.parse(root / "docs/sitemap.xml")
     locations = set()
     for el in sitemap.findall(".//{*}loc"):
@@ -142,11 +172,14 @@ def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None, requi
         if not html_file.is_file() or not md_file.is_file():
             # Hugo normalizes certain CJK/mixed-case frontmatter URLs to lowercase; check lowercase fallback.
             lower_rel = rel.lower()
-            if (root / lower_rel / "index.html").is_file() and (root / lower_rel / "index.md").is_file():
+            lower_html = root / lower_rel / "index.html"
+            if lower_html.is_file() and (root / lower_rel / "index.md").is_file():
+                verify_page_stats(lower_html, "docs")
                 checked += 1
                 continue
             missing_docs.append(route)
             continue
+        verify_page_stats(html_file, "docs", route)
         checked += 1
     if missing_docs:
         sample = "\n".join(missing_docs[:20])
@@ -175,6 +208,10 @@ def verify_docs(root: Path, docs_report: dict, baseline_file: Path | None, requi
 
 def verify_ebooks(root: Path, ebooks_report: dict, require_full_parity: bool = False):
     verify_section_assets(root, "ebooks")
+    for prefix in ("", "en/"):
+        ebook_home = root / "ebooks" / prefix / "index.html"
+        if ebook_home.is_file():
+            verify_page_stats(ebook_home, "ebooks", f"/ebooks/{prefix}")
     zh_routes = 0
     en_routes = 0
     for route in ebooks_report.get("routes", {}):
@@ -183,8 +220,9 @@ def verify_ebooks(root: Path, ebooks_report: dict, require_full_parity: bool = F
         else:
             zh_routes += 1
         rel = unquote(route.lstrip("/"))
-        require(root / rel / "index.html")
+        html_file = require(root / rel / "index.html")
         require(root / rel / "index.md")
+        verify_page_stats(html_file, "ebooks", route)
     if require_full_parity and ebooks_report.get("zhChapterCount", 0) != ebooks_report.get("enChapterCount", 0):
         raise SystemExit(
             f"Ebooks bilingual parity required: {ebooks_report.get('zhChapterCount', 0)} zh vs "
@@ -223,6 +261,10 @@ def verify_ebook_pdfs(root: Path, ebooks_report: dict):
     for rel in ("reader/index.html", "en/reader/index.html", "assets/reader/reader.js", "assets/reader/reader.css",
                 "assets/pdfjs/pdf.min.mjs", "assets/pdfjs/pdf.worker.min.mjs"):
         require(ebooks / rel)
+    for rel in ("reader/index.html", "en/reader/index.html"):
+        reader_html = (ebooks / rel).read_text(encoding="utf-8")
+        if 'data-page-stats-endpoint="/ebooks/_api/page-stats"' not in reader_html or 'data-stat="human"' not in reader_html:
+            raise SystemExit(f"Missing page-stats markup in {ebooks / rel}")
 
     def actions(html: str) -> list[str]:
         return re.findall(r'<div class="?xworktech-ebook-actions"?>(.*?)</div>', html, flags=re.S)

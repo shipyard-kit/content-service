@@ -1,0 +1,6 @@
+{{- $format := lower (.Store.Get "tdOutputFormat" | default "html") -}}
+{{- if eq $format "html" -}}
+  {{- with resources.Get "js/page-stats.js" | minify | fingerprint -}}
+<script defer src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous"></script>
+  {{- end -}}
+{{- end -}}
