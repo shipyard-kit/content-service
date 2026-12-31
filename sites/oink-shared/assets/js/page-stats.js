@@ -33,9 +33,24 @@
   }
   if (window.IntersectionObserver) {
     var io = new IntersectionObserver(function (es) {
-      es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); load(e.target); } });
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        io.unobserve(e.target);
+        var list = e.target._psEl;
+        if (list) list.forEach(load); else load(e.target);
+      });
     }, { rootMargin: '240px' });
-    els.forEach(function (el) { io.observe(el); });
+    els.forEach(function (el) {
+      // A hidden (display:none) element has no layout box, so observe a visible sibling or parent.
+      var target = el.hidden ? (el.previousElementSibling || el.parentElement) : el;
+      while (target && window.getComputedStyle && window.getComputedStyle(target).display === 'none') {
+        target = target.previousElementSibling || target.parentElement;
+      }
+      if (!target) { load(el); return; }
+      target._psEl = target._psEl || [];
+      target._psEl.push(el);
+      io.observe(target);
+    });
   } else {
     els.forEach(load);
   }
