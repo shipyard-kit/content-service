@@ -4,6 +4,7 @@ import { buildMcpServerCard, getMcpMode, handleMcpRequest, mcpCorsHeaders } from
 import { handleEbookPdf, matchEbookPdfPath, type EbookPdfBucket } from "./ebook-pdf.ts";
 import {
   handlePageStatsRequest,
+  handleTopPageStatsRequest,
   recordEdgeAiRead,
   type PageStatsD1Database,
   type WaitUntilContext,
@@ -448,6 +449,11 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     ["GET", "HEAD", "OPTIONS"],
     ["/docs/_api/page-stats", "/blogs/_api/page-stats", "/ebooks/_api/page-stats"],
     (c) => handlePageStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn }),
+  );
+  app.on(
+    ["GET", "HEAD", "OPTIONS"],
+    ["/docs/_api/page-stats/top", "/blogs/_api/page-stats/top", "/ebooks/_api/page-stats/top"],
+    (c) => handleTopPageStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn, fetchFn }),
   );
 
   // Canonical trailing-slash redirects for the three content homes, and legacy
