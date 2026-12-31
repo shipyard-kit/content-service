@@ -11,10 +11,12 @@
 {{- if and (eq $format "html") $section -}}
   {{- $isEN := eq .Site.Language.Lang "en" -}}
   {{- $endpoint := printf "/%s/_api/page-stats" $section -}}
-  {{- $tooltip := cond $isEN "Cumulative views (counted per language page)" "累积阅读（中英文页面独立统计）" -}}
-  {{- $humanLabel := cond $isEN "Human readers" "人类阅读" -}}
+  {{- $tooltip := cond $isEN "Cumulative views for this page, counted per language and refreshed automatically" "本页累计阅读量，中英文页面独立统计，自动定时刷新" -}}
+  {{- $prefix := cond $isEN "Cumulative views:" "累计阅读量：" -}}
+  {{- $humanLabel := cond $isEN "Readers" "读者" -}}
   {{- $botLabel := cond $isEN "AI & Crawlers" "AI 与爬虫" -}}
 <aside class="xw-page-stats d-print-none" data-page-stats data-page-stats-path="{{ $rel }}" data-page-stats-endpoint="{{ $endpoint }}" data-page-stats-lang="{{ cond $isEN "en" "zh" }}" title="{{ $tooltip }}" aria-label="{{ $tooltip }}" hidden>
+  <span class="xw-page-stats__label">{{ $prefix }}</span>
   <span class="xw-page-stats__item">{{ $humanLabel }} <span class="xw-page-stats__value" data-stat="human">—</span></span>
   <span class="xw-page-stats__sep" aria-hidden="true">·</span>
   <span class="xw-page-stats__item">{{ $botLabel }} <span class="xw-page-stats__value" data-stat="bot">—</span></span>

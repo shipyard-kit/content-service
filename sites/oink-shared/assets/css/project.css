@@ -606,6 +606,11 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   --xw-stats-muted: var(--blog-muted, #abb9cb);
 }
 
+.xw-page-stats__label {
+  font-weight: 500;
+  color: var(--xw-stats-muted);
+}
+
 .xw-page-stats__item {
   display: inline-flex;
   align-items: baseline;
@@ -615,6 +620,11 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
 
 .xw-page-stats__value {
   font-weight: 500;
+  transition: color .4s ease;
+}
+
+.xw-page-stats__value.is-updated {
+  color: var(--blog-link, #0058bd);
 }
 
 .xw-page-stats__sep {
