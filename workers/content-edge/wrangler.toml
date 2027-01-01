@@ -20,6 +20,13 @@ CANONICAL_ORIGIN = "https://xworktech.com"
 # bucket_name = "xworktech-ebooks-pdf"
 # EBOOKS_PDF_R2_BASE_URL = "https://ebooks-pdf.example.com"
 
+# Optional: override public Ads Provider config upstream URL (defaults to https://accounts.svc.plus/api/public/ads-config).
+# Served with Workers Cache API ONLY on /blogs/_api/ads-config and /ebooks/_api/ads-config (never /docs/*).
+# ADS_CONFIG_ORIGIN = "https://accounts.svc.plus/api/public/ads-config"
+#
+# Secret (configure via `wrangler secret put AD_TIER_SIGNING_SECRET`):
+# AD_TIER_SIGNING_SECRET — shared HMAC-SHA256 key with portal for zero-PII `xw_ad_tier` handoff verification.
+
 # Cumulative page view statistics (Cloudflare D1).
 [[d1_databases]]
 binding = "CONTENT_STATS_DB"
