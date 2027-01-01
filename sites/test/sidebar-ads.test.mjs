@@ -187,22 +187,14 @@ test("getOrCreateExperimentBucket persists deterministic anonymous 0..99 integer
   assert.equal(second, 42);
 });
 
-test("selectHouseAd matches all 3 CLG product cards by topic tags & article path, skips unsafe/disabled creatives", () => {
-  // Tag match selects XConnect
-  const netMatch = ads.selectHouseAd(BASE_CONFIG.houseAds, "xray,fluxgate", "/blogs/04-infra-platform/gateway/");
-  assert.equal(netMatch.id, "xconnect-network");
-
-  // Tag match selects XWork Suite for enterprise/data/infra topics
-  const suiteMatch = ads.selectHouseAd(BASE_CONFIG.houseAds, "gitops,observability", "/blogs/03-observability/slo/");
-  assert.equal(suiteMatch.id, "xwork-suite");
-
-  // Path match selects XWorkmate
-  const aiMatch = ads.selectHouseAd(BASE_CONFIG.houseAds, "", "/blogs/05-data-ai/deepseek-agent-workflow/");
-  assert.equal(aiMatch.id, "xworkmate-workspace");
-
-  // No match falls back to first enabled
-  const fallback = ads.selectHouseAd(BASE_CONFIG.houseAds, "history", "/ebooks/it-history/ch-01/");
-  assert.equal(fallback.id, "xworkmate-workspace");
+test("selectHouseAd randomly rotates across all enabled valid House Ads and skips unsafe/disabled creatives", () => {
+  // Deterministic RNG picks across all 3 products regardless of tags/path
+  assert.equal(ads.selectHouseAd(BASE_CONFIG.houseAds, "ai", "/blogs/05-data-ai/ai/", () => 0.0).id, "xworkmate-workspace");
+  assert.equal(ads.selectHouseAd(BASE_CONFIG.houseAds, "ai", "/blogs/05-data-ai/ai/", () => 0.4).id, "xconnect-network");
+  assert.equal(ads.selectHouseAd(BASE_CONFIG.houseAds, "ai", "/blogs/05-data-ai/ai/", () => 0.9).id, "xwork-suite");
+  // Clamps out-of-range RNG cleanly
+  assert.equal(ads.selectHouseAd(BASE_CONFIG.houseAds, "", "/", () => 1.0).id, "xwork-suite");
+  assert.equal(ads.selectHouseAd(BASE_CONFIG.houseAds, "", "/", () => -0.5).id, "xworkmate-workspace");
 
   // Unsafe javascript: URL creative is skipped
   const safeSelected = ads.selectHouseAd(
@@ -212,6 +204,7 @@ test("selectHouseAd matches all 3 CLG product cards by topic tags & article path
     ],
     "ai,agent",
     "/blogs/05-data-ai/ai/",
+    () => 0.0,
   );
   assert.equal(safeSelected.id, "xconnect-network");
 
