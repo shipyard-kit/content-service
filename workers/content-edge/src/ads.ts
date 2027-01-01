@@ -316,17 +316,6 @@ export async function verifyAdTierToken(
 
 export type ContentReturnPrefix = "/docs/" | "/blogs/" | "/ebooks/";
 
-function isAllowedContentPath(pathname: string): boolean {
-  return (
-    pathname === "/docs" ||
-    pathname.startsWith("/docs/") ||
-    pathname === "/blogs" ||
-    pathname.startsWith("/blogs/") ||
-    pathname === "/ebooks" ||
-    pathname.startsWith("/ebooks/")
-  );
-}
-
 function defaultReturnFallback(pathname: string): ContentReturnPrefix {
   if (pathname.startsWith("/docs/")) return "/docs/";
   if (pathname.startsWith("/ebooks/")) return "/ebooks/";
@@ -334,8 +323,10 @@ function defaultReturnFallback(pathname: string): ContentReturnPrefix {
 }
 
 /**
- * Validates `return_to` is strictly a safe relative path under `/docs/`, `/blogs/`, or `/ebooks/`
- * (never external host, protocol-relative `//`, backslash, or traversal `..`).
+ * Validates `return_to` is strictly a safe relative path on `xworktech.com` starting with `/`
+ * (e.g. `/`, `/products/xworkmate`, `/docs/...`, `/blogs/...`, `/ebooks/...`).
+ * Strictly rejects external hosts, protocol-relative `//`, backslashes `\`, control chars,
+ * and path traversal `..`.
  */
 export function sanitizeAdReturnTo(
   raw: string | null | undefined,
@@ -349,13 +340,11 @@ export function sanitizeAdReturnTo(
     return fallback;
   }
   if (
+    !candidate.startsWith("/") ||
     candidate.startsWith("//") ||
     candidate.includes("\\") ||
     /[\u0000-\u001f\u007f]/.test(candidate)
   ) {
-    return fallback;
-  }
-  if (!isAllowedContentPath(candidate)) {
     return fallback;
   }
 
@@ -368,7 +357,7 @@ export function sanitizeAdReturnTo(
   if (parsed.origin !== "https://xworktech.com") {
     return fallback;
   }
-  if (parsed.pathname.startsWith("//") || !isAllowedContentPath(parsed.pathname)) {
+  if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) {
     return fallback;
   }
 
@@ -379,12 +368,29 @@ export function sanitizeAdReturnTo(
     return fallback;
   }
   if (
+    !decodedPathname.startsWith("/") ||
+    decodedPathname.startsWith("//") ||
     decodedPathname.includes("\\") ||
     decodedPathname.includes("\0") ||
     /[\u0000-\u001f\u007f]/.test(decodedPathname) ||
-    decodedPathname.split("/").includes("..") ||
-    decodedPathname.startsWith("//") ||
-    !isAllowedContentPath(decodedPathname)
+    decodedPathname.split("/").includes("..")
+  ) {
+    return fallback;
+  }
+
+  // Also reject raw dot-segments before URL normalization (e.g. `/blogs/../../evil` or `/%2e%2e/`).
+  const rawPathOnly = candidate.split("#")[0].split("?")[0];
+  let decodedRawPath: string;
+  try {
+    decodedRawPath = decodeURIComponent(rawPathOnly);
+  } catch {
+    return fallback;
+  }
+  if (
+    decodedRawPath.includes("\\") ||
+    decodedRawPath.includes("\0") ||
+    /[\u0000-\u001f\u007f]/.test(decodedRawPath) ||
+    decodedRawPath.split("/").includes("..")
   ) {
     return fallback;
   }

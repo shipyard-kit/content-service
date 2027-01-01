@@ -322,29 +322,59 @@ test("GET /blogs/_api/ad-tier/sync rejects invalid, tampered, expired, or unsign
   }
 });
 
-test("ad-tier/sync and ad-tier/clear block open redirects and non-content return_to paths", async () => {
+test("ad-tier/sync and ad-tier/clear accept safe xworktech.com relative paths (/, /products/*, /docs/*, /blogs/*, /ebooks/*) and block open redirects", async () => {
   const secret = "test-tier-bridge-key";
   const nowSec = 1800000000;
   const app = createApp({ now: () => new Date(nowSec * 1000) });
   const token = await signAdTierToken("paid", nowSec + 60, secret);
 
+  // Valid relative paths across full xworktech.com origin are allowed
+  assert.equal(sanitizeAdReturnTo("/", "/docs/"), "/");
+  assert.equal(sanitizeAdReturnTo("/products/xworkmate?tab=pricing#top", "/docs/"), "/products/xworkmate?tab=pricing#top");
+  assert.equal(sanitizeAdReturnTo("/docs/getting-started/", "/blogs/"), "/docs/getting-started/");
+  assert.equal(sanitizeAdReturnTo("/docs", "/docs/"), "/docs/");
+
+  // Full-site sync via /docs/_api/ad-tier/sync redirects cleanly back to / and /products/xworkmate with Path=/ cookie
+  for (const validTarget of ["/", "/products/xworkmate"]) {
+    const syncOk = await app.fetch(
+      new Request(
+        `https://xworktech.com/docs/_api/ad-tier/sync?token=${encodeURIComponent(token)}&return_to=${encodeURIComponent(validTarget)}`,
+      ),
+      { AD_TIER_SIGNING_SECRET: secret },
+    );
+    assert.equal(syncOk.status, 302);
+    assert.equal(syncOk.headers.get("Location"), validTarget);
+    const cookie = syncOk.headers.get("Set-Cookie") ?? "";
+    assert.ok(cookie.startsWith(`${AD_TIER_COOKIE_NAME}=`));
+    assert.ok(cookie.includes("Path=/"));
+    assert.ok(cookie.includes(`Max-Age=${AD_TIER_COOKIE_MAX_AGE_SEC}`));
+    assert.ok(cookie.includes("Secure"));
+    assert.ok(cookie.includes("SameSite=Lax"));
+
+    const clearOk = await app.fetch(
+      new Request(`https://xworktech.com/docs/_api/ad-tier/clear?return_to=${encodeURIComponent(validTarget)}`),
+      {},
+    );
+    assert.equal(clearOk.status, 302);
+    assert.equal(clearOk.headers.get("Location"), validTarget);
+    assert.ok((clearOk.headers.get("Set-Cookie") ?? "").includes("Max-Age=0"));
+  }
+
   const maliciousTargets = [
     "https://evil.com/blogs/phish",
+    "https://evil.com",
     "http://xworktech.com/blogs/foo",
+    "//evil.com",
     "//evil.com/blogs/foo",
+    "/\\evil",
     "/\\evil.com/blogs/foo",
-    "/panel/subscription",
-    "/admin/settings",
     "/blogs/../../panel/secret/",
     "/blogs/%2e%2e/%2e%2e/panel/secret/",
     "/docs/../../panel/secret/",
+    "/%2e%2e/secret",
     "javascript:alert(1)",
     "/blogs/foo\r\nSet-Cookie: evil=1",
   ];
-
-  // Valid /docs/ return_to is allowed
-  assert.equal(sanitizeAdReturnTo("/docs/getting-started/", "/blogs/"), "/docs/getting-started/");
-  assert.equal(sanitizeAdReturnTo("/docs", "/docs/"), "/docs/");
 
   for (const target of maliciousTargets) {
     assert.equal(sanitizeAdReturnTo(target, "/blogs/"), "/blogs/", `sanitizeAdReturnTo should block: ${target}`);
