@@ -44,3 +44,7 @@
   <span class="td-navbar-entry__label">{{ $entry.Name }}</span>
   {{- if $external }}<span class="td-navbar-entry__external">{{ partialCached "shell/icon.html" "external-link" "navbar-external-link" }}</span>{{ end -}}
 </a>
+{{- if and (eq $entry.Identifier "console") (eq $level 0) -}}
+{{- $navSection := cond (eq $page.Type "docs") "docs" (cond (eq $page.Type "book") "ebooks" "blogs") -}}
+<span class="xw-account-nav" data-xw-account-nav data-account-section="{{ $navSection }}" data-account-lang="{{ $page.Site.Language.Lang }}" data-account-region="{{ $region }}" hidden></span>
+{{- end -}}

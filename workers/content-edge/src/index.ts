@@ -465,26 +465,25 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     (c) => handleTopPageStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn, fetchFn }),
   );
 
-  // Public Ads Provider config cache & first-party ad-tier cookie handoff.
-  // Mounted strictly under /blogs/_api/* and /ebooks/_api/* — NEVER under /docs/_api/*.
+  // Public Ads Provider config cache: strictly /blogs/_api/* & /ebooks/_api/* — NEVER /docs/_api/*.
   app.on(
     ["GET", "HEAD", "OPTIONS"],
     ["/blogs/_api/ads-config", "/ebooks/_api/ads-config"],
     (c) => handleAdsConfigRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, fetchFn }),
   );
+  app.all("/docs/_api/ads-config", () => unavailable("Not Found", 404, "cf-worker-not-found"));
+
+  // Zero-PII first-party account tier cookie bridge shared across /docs/, /blogs/, and /ebooks/.
   app.on(
     ["GET"],
-    ["/blogs/_api/ad-tier/sync", "/ebooks/_api/ad-tier/sync"],
+    ["/docs/_api/ad-tier/sync", "/blogs/_api/ad-tier/sync", "/ebooks/_api/ad-tier/sync"],
     (c) => handleAdTierSyncRequest(c.req.raw, c.env, { now: nowFn }),
   );
   app.on(
     ["GET"],
-    ["/blogs/_api/ad-tier/clear", "/ebooks/_api/ad-tier/clear"],
+    ["/docs/_api/ad-tier/clear", "/blogs/_api/ad-tier/clear", "/ebooks/_api/ad-tier/clear"],
     (c) => handleAdTierClearRequest(c.req.raw),
   );
-  app.all("/docs/_api/ads-config", () => unavailable("Not Found", 404, "cf-worker-not-found"));
-  app.all("/docs/_api/ad-tier", () => unavailable("Not Found", 404, "cf-worker-not-found"));
-  app.all("/docs/_api/ad-tier/*", () => unavailable("Not Found", 404, "cf-worker-not-found"));
 
   // Canonical trailing-slash redirects for the three content homes, and legacy
   // /<site>/zh(/) language roots (Chinese is the default language served at the

@@ -49,6 +49,7 @@ cp -R "$sites_dir/blogs-oink"/{hugo.yaml,assets,data,layouts} "$staging/site-blo
 mkdir -p "$staging/site-blogs/assets/js" "$staging/site-blogs/layouts/_partials/hooks" "$staging/site-blogs/layouts/_partials/shell"
 cp "$sites_dir/oink-shared/assets/css/project.css" "$staging/site-blogs/assets/css/project.css"
 cp "$sites_dir/oink-shared/assets/js/page-stats.js" "$staging/site-blogs/assets/js/page-stats.js"
+cp "$sites_dir/oink-shared/assets/js/account-tier-nav.js" "$staging/site-blogs/assets/js/account-tier-nav.js"
 cp "$sites_dir/oink-shared/assets/js/sidebar-ads.js" "$staging/site-blogs/assets/js/sidebar-ads.js"
 cp "$sites_dir/oink-shared/layouts/_partials/page-end.html" "$staging/site-blogs/layouts/_partials/page-end.html"
 cp "$sites_dir/oink-shared/layouts/_partials/page-stats.html" "$staging/site-blogs/layouts/_partials/page-stats.html"

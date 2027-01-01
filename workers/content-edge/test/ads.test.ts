@@ -158,7 +158,7 @@ test("GET /blogs/_api/ads-config fails closed on upstream error or invalid JSON 
   assert.equal(calls, 4);
 });
 
-test("/docs/_api/ads-config and /docs/_api/ad-tier/* ALWAYS return 404 (never served on docs)", async () => {
+test("/docs/_api/ads-config ALWAYS returns 404 (never served on docs)", async () => {
   let upstreamCalls = 0;
   const fetchFn: typeof fetch = async () => {
     upstreamCalls += 1;
@@ -166,17 +166,57 @@ test("/docs/_api/ads-config and /docs/_api/ad-tier/* ALWAYS return 404 (never se
   };
   const app = createApp({ cache: null, fetchFn });
 
-  for (const path of [
-    "/docs/_api/ads-config",
-    "/docs/_api/ad-tier/sync?token=paid.9999999999.00&return_to=/docs/",
-    "/docs/_api/ad-tier/clear?return_to=/docs/",
-  ]) {
-    const res = await app.fetch(new Request(`https://xworktech.com${path}`), {
-      AD_TIER_SIGNING_SECRET: "test-secret",
-    });
-    assert.equal(res.status, 404, `expected 404 for ${path}`);
-  }
+  const res = await app.fetch(new Request("https://xworktech.com/docs/_api/ads-config"), {
+    AD_TIER_SIGNING_SECRET: "test-secret",
+  });
+  assert.equal(res.status, 404);
   assert.equal(upstreamCalls, 0);
+});
+
+test("GET /docs/_api/ad-tier/sync and /docs/_api/ad-tier/clear bridge account tier on /docs/ safely", async () => {
+  const secret = "test-tier-bridge-key";
+  const nowSec = 1800000000;
+  const app = createApp({ now: () => new Date(nowSec * 1000) });
+
+  const paidToken = await signAdTierToken("paid", nowSec + 60, secret);
+  const syncRes = await app.fetch(
+    new Request(
+      `https://xworktech.com/docs/_api/ad-tier/sync?token=${encodeURIComponent(paidToken)}&return_to=${encodeURIComponent("/docs/xworkmate/getting-started/?lang=en#install")}`,
+    ),
+    { AD_TIER_SIGNING_SECRET: secret },
+  );
+  assert.equal(syncRes.status, 302);
+  assert.equal(syncRes.headers.get("Location"), "/docs/xworkmate/getting-started/?lang=en#install");
+  assert.equal(syncRes.headers.get("Cache-Control"), "no-store");
+
+  const setCookie = syncRes.headers.get("Set-Cookie") ?? "";
+  assert.ok(setCookie.startsWith(`${AD_TIER_COOKIE_NAME}=`));
+  assert.equal(setCookie.toLowerCase().includes("session"), false);
+  const cookieVal = setCookie.slice(`${AD_TIER_COOKIE_NAME}=`.length).split(";")[0];
+  assert.deepEqual(await verifyAdTierToken(cookieVal, secret, nowSec), {
+    tier: "paid",
+    exp: nowSec + AD_TIER_COOKIE_MAX_AGE_SEC,
+  });
+
+  // Fallback to /docs/ when return_to is omitted or invalid on /docs/_api/ad-tier/sync
+  const badReturnRes = await app.fetch(
+    new Request(
+      `https://xworktech.com/docs/_api/ad-tier/sync?token=${encodeURIComponent(paidToken)}&return_to=${encodeURIComponent("https://evil.com/docs/")}`,
+    ),
+    { AD_TIER_SIGNING_SECRET: secret },
+  );
+  assert.equal(badReturnRes.status, 302);
+  assert.equal(badReturnRes.headers.get("Location"), "/docs/");
+
+  // Clear endpoint expires cookie and returns to /docs/ path
+  const clearRes = await app.fetch(
+    new Request("https://xworktech.com/docs/_api/ad-tier/clear?return_to=%2Fdocs%2Fxconnect%2F"),
+    {},
+  );
+  assert.equal(clearRes.status, 302);
+  assert.equal(clearRes.headers.get("Location"), "/docs/xconnect/");
+  assert.ok((clearRes.headers.get("Set-Cookie") ?? "").startsWith("xw_ad_tier=;"));
+  assert.ok((clearRes.headers.get("Set-Cookie") ?? "").includes("Max-Age=0"));
 });
 
 test("signAdTierToken matches Node crypto HMAC-SHA256 byte-for-byte", async () => {
@@ -282,21 +322,56 @@ test("GET /blogs/_api/ad-tier/sync rejects invalid, tampered, expired, or unsign
   }
 });
 
-test("ad-tier/sync and ad-tier/clear block open redirects and non-blogs/ebooks return_to paths", async () => {
-  const secret = "super-secret-hmac-key";
+test("ad-tier/sync and ad-tier/clear accept safe xworktech.com relative paths (/, /products/*, /docs/*, /blogs/*, /ebooks/*) and block open redirects", async () => {
+  const secret = "test-tier-bridge-key";
   const nowSec = 1800000000;
   const app = createApp({ now: () => new Date(nowSec * 1000) });
   const token = await signAdTierToken("paid", nowSec + 60, secret);
 
+  // Valid relative paths across full xworktech.com origin are allowed
+  assert.equal(sanitizeAdReturnTo("/", "/docs/"), "/");
+  assert.equal(sanitizeAdReturnTo("/products/xworkmate?tab=pricing#top", "/docs/"), "/products/xworkmate?tab=pricing#top");
+  assert.equal(sanitizeAdReturnTo("/docs/getting-started/", "/blogs/"), "/docs/getting-started/");
+  assert.equal(sanitizeAdReturnTo("/docs", "/docs/"), "/docs/");
+
+  // Full-site sync via /docs/_api/ad-tier/sync redirects cleanly back to / and /products/xworkmate with Path=/ cookie
+  for (const validTarget of ["/", "/products/xworkmate"]) {
+    const syncOk = await app.fetch(
+      new Request(
+        `https://xworktech.com/docs/_api/ad-tier/sync?token=${encodeURIComponent(token)}&return_to=${encodeURIComponent(validTarget)}`,
+      ),
+      { AD_TIER_SIGNING_SECRET: secret },
+    );
+    assert.equal(syncOk.status, 302);
+    assert.equal(syncOk.headers.get("Location"), validTarget);
+    const cookie = syncOk.headers.get("Set-Cookie") ?? "";
+    assert.ok(cookie.startsWith(`${AD_TIER_COOKIE_NAME}=`));
+    assert.ok(cookie.includes("Path=/"));
+    assert.ok(cookie.includes(`Max-Age=${AD_TIER_COOKIE_MAX_AGE_SEC}`));
+    assert.ok(cookie.includes("Secure"));
+    assert.ok(cookie.includes("SameSite=Lax"));
+
+    const clearOk = await app.fetch(
+      new Request(`https://xworktech.com/docs/_api/ad-tier/clear?return_to=${encodeURIComponent(validTarget)}`),
+      {},
+    );
+    assert.equal(clearOk.status, 302);
+    assert.equal(clearOk.headers.get("Location"), validTarget);
+    assert.ok((clearOk.headers.get("Set-Cookie") ?? "").includes("Max-Age=0"));
+  }
+
   const maliciousTargets = [
     "https://evil.com/blogs/phish",
+    "https://evil.com",
     "http://xworktech.com/blogs/foo",
+    "//evil.com",
     "//evil.com/blogs/foo",
+    "/\\evil",
     "/\\evil.com/blogs/foo",
-    "/docs/getting-started/",
-    "/panel/subscription",
-    "/blogs/../../docs/secret/",
-    "/blogs/%2e%2e/%2e%2e/docs/secret/",
+    "/blogs/../../panel/secret/",
+    "/blogs/%2e%2e/%2e%2e/panel/secret/",
+    "/docs/../../panel/secret/",
+    "/%2e%2e/secret",
     "javascript:alert(1)",
     "/blogs/foo\r\nSet-Cookie: evil=1",
   ];

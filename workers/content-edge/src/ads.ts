@@ -1,13 +1,12 @@
 // Public Ads Provider config edge cache & zero-PII first-party ad-tier cookie sync.
 //
-// Mounted ONLY under Fluxgate-routed /blogs/_api/* and /ebooks/_api/* prefixes
-// (NEVER under /docs/_api/*):
+// Ads config is mounted ONLY under /blogs/_api/* and /ebooks/_api/* (NEVER under /docs/_api/*):
 //   GET|HEAD|OPTIONS /blogs/_api/ads-config
 //   GET|HEAD|OPTIONS /ebooks/_api/ads-config
-//   GET /blogs/_api/ad-tier/sync?token=<tier>.<exp>.<hexSig>&return_to=<encodedPath>
-//   GET /ebooks/_api/ad-tier/sync?token=<tier>.<exp>.<hexSig>&return_to=<encodedPath>
-//   GET /blogs/_api/ad-tier/clear?return_to=<encodedPath>
-//   GET /ebooks/_api/ad-tier/clear?return_to=<encodedPath>
+//
+// Zero-PII first-party account tier cookie sync is mounted across all three content prefixes:
+//   GET /{docs,blogs,ebooks}/_api/ad-tier/sync?token=<tier>.<exp>.<hexSig>&return_to=<encodedPath>
+//   GET /{docs,blogs,ebooks}/_api/ad-tier/clear?return_to=<encodedPath>
 
 import type { WaitUntilContext } from "./page-stats.ts";
 
@@ -315,13 +314,23 @@ export async function verifyAdTierToken(
   return { tier: rawTier as AdTier, exp };
 }
 
+export type ContentReturnPrefix = "/docs/" | "/blogs/" | "/ebooks/";
+
+function defaultReturnFallback(pathname: string): ContentReturnPrefix {
+  if (pathname.startsWith("/docs/")) return "/docs/";
+  if (pathname.startsWith("/ebooks/")) return "/ebooks/";
+  return "/blogs/";
+}
+
 /**
- * Validates `return_to` is strictly a safe relative path under `/blogs/` or `/ebooks/`
- * (never external host, protocol-relative `//`, backslash, traversal `..`, or `/docs/`).
+ * Validates `return_to` is strictly a safe relative path on `xworktech.com` starting with `/`
+ * (e.g. `/`, `/products/xworkmate`, `/docs/...`, `/blogs/...`, `/ebooks/...`).
+ * Strictly rejects external hosts, protocol-relative `//`, backslashes `\`, control chars,
+ * and path traversal `..`.
  */
 export function sanitizeAdReturnTo(
   raw: string | null | undefined,
-  fallback: "/blogs/" | "/ebooks/" = "/blogs/",
+  fallback: ContentReturnPrefix = "/blogs/",
 ): string {
   if (!raw || typeof raw !== "string") {
     return fallback;
@@ -331,13 +340,11 @@ export function sanitizeAdReturnTo(
     return fallback;
   }
   if (
+    !candidate.startsWith("/") ||
     candidate.startsWith("//") ||
     candidate.includes("\\") ||
     /[\u0000-\u001f\u007f]/.test(candidate)
   ) {
-    return fallback;
-  }
-  if (!candidate.startsWith("/blogs/") && !candidate.startsWith("/ebooks/")) {
     return fallback;
   }
 
@@ -350,10 +357,7 @@ export function sanitizeAdReturnTo(
   if (parsed.origin !== "https://xworktech.com") {
     return fallback;
   }
-  if (
-    parsed.pathname.startsWith("//") ||
-    (!parsed.pathname.startsWith("/blogs/") && !parsed.pathname.startsWith("/ebooks/"))
-  ) {
+  if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) {
     return fallback;
   }
 
@@ -364,17 +368,39 @@ export function sanitizeAdReturnTo(
     return fallback;
   }
   if (
+    !decodedPathname.startsWith("/") ||
+    decodedPathname.startsWith("//") ||
     decodedPathname.includes("\\") ||
     decodedPathname.includes("\0") ||
     /[\u0000-\u001f\u007f]/.test(decodedPathname) ||
-    decodedPathname.split("/").includes("..") ||
-    decodedPathname.startsWith("//") ||
-    (!decodedPathname.startsWith("/blogs/") && !decodedPathname.startsWith("/ebooks/"))
+    decodedPathname.split("/").includes("..")
   ) {
     return fallback;
   }
 
-  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  // Also reject raw dot-segments before URL normalization (e.g. `/blogs/../../evil` or `/%2e%2e/`).
+  const rawPathOnly = candidate.split("#")[0].split("?")[0];
+  let decodedRawPath: string;
+  try {
+    decodedRawPath = decodeURIComponent(rawPathOnly);
+  } catch {
+    return fallback;
+  }
+  if (
+    decodedRawPath.includes("\\") ||
+    decodedRawPath.includes("\0") ||
+    /[\u0000-\u001f\u007f]/.test(decodedRawPath) ||
+    decodedRawPath.split("/").includes("..")
+  ) {
+    return fallback;
+  }
+
+  const normalizedPath =
+    parsed.pathname === "/docs" || parsed.pathname === "/blogs" || parsed.pathname === "/ebooks"
+      ? `${parsed.pathname}/`
+      : parsed.pathname;
+
+  return `${normalizedPath}${parsed.search}${parsed.hash}`;
 }
 
 export function formatAdTierSetCookie(value: string, maxAgeSec: number): string {
@@ -402,7 +428,7 @@ export async function handleAdTierSyncRequest(
   deps: AdsDeps = {},
 ): Promise<Response> {
   const reqUrl = new URL(request.url);
-  const fallback: "/blogs/" | "/ebooks/" = reqUrl.pathname.startsWith("/ebooks/") ? "/ebooks/" : "/blogs/";
+  const fallback = defaultReturnFallback(reqUrl.pathname);
   const returnTo = sanitizeAdReturnTo(reqUrl.searchParams.get("return_to"), fallback);
   const token = reqUrl.searchParams.get("token");
   const secret = env?.AD_TIER_SIGNING_SECRET?.trim();
@@ -429,7 +455,7 @@ export async function handleAdTierSyncRequest(
 
 export function handleAdTierClearRequest(request: Request): Response {
   const reqUrl = new URL(request.url);
-  const fallback: "/blogs/" | "/ebooks/" = reqUrl.pathname.startsWith("/ebooks/") ? "/ebooks/" : "/blogs/";
+  const fallback = defaultReturnFallback(reqUrl.pathname);
   const returnTo = sanitizeAdReturnTo(reqUrl.searchParams.get("return_to"), fallback);
   return redirectNoStore(returnTo, formatAdTierSetCookie("", 0));
 }
