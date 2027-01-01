@@ -22,6 +22,8 @@ type config struct {
 	dryRun         bool
 	recomputeAll   bool
 	exportSnapshot string
+	appDownloads   bool
+	skipPageStats  bool
 }
 
 func main() {
@@ -32,6 +34,8 @@ func main() {
 	flag.BoolVar(&cfg.dryRun, "dry-run", false, "Fetch and compute totals without writing to Cloudflare D1")
 	flag.BoolVar(&cfg.recomputeAll, "recompute-all", false, "Recompute page_stats_totals for all paths stored in D1")
 	flag.StringVar(&cfg.exportSnapshot, "export-snapshot", "", "Optional output path for JSON snapshot of daily and totals rows")
+	flag.BoolVar(&cfg.appDownloads, "app-downloads", strings.EqualFold(os.Getenv("SYNC_APP_DOWNLOADS"), "true"), "Sync cumulative app download stats (CF CDN + Aliyun CDN + GitHub Releases + reserved stores)")
+	flag.BoolVar(&cfg.skipPageStats, "skip-page-stats", false, "Skip page view stats sync (useful when running app downloads only)")
 	flag.Parse()
 
 	if err := run(context.Background(), cfg); err != nil {
@@ -46,42 +50,165 @@ func run(ctx context.Context, cfg config) error {
 		return err
 	}
 	updatedAt := now.Format(time.RFC3339)
-	log.Printf("stats-sync window=%s..%s dry_run=%t recompute_all=%t", startDate, endDate, cfg.dryRun, cfg.recomputeAll)
+	log.Printf("stats-sync window=%s..%s dry_run=%t recompute_all=%t app_downloads=%t skip_page_stats=%t",
+		startDate, endDate, cfg.dryRun, cfg.recomputeAll, cfg.appDownloads, cfg.skipPageStats)
 
-	norm, err := stats.LoadNormalizer(cfg.redirectsMap)
-	if err != nil {
-		return err
-	}
-
-	merged := make(map[stats.DailyKey]int64)
-	if err := collectGA4(ctx, startDate, endDate, norm, merged); err != nil {
-		return err
-	}
-	if err := collectCloudflare(ctx, startDate, endDate, norm, merged); err != nil {
-		return err
-	}
-
-	dailyRows := stats.AggregateDailyRows(merged, updatedAt)
-	affectedPaths := collectUniquePaths(dailyRows)
-	log.Printf("collected daily_rows=%d unique_paths=%d", len(dailyRows), len(affectedPaths))
-
-	var totals []stats.TotalRow
-	if cfg.dryRun {
-		totals = stats.ComputeTotals(dailyRows, nil, updatedAt)
-		log.Printf("dry-run computed totals=%d (skipping D1 writes)", len(totals))
-	} else {
-		totals, err = syncToD1(ctx, dailyRows, affectedPaths, cfg.recomputeAll, updatedAt)
+	if !cfg.skipPageStats {
+		norm, err := stats.LoadNormalizer(cfg.redirectsMap)
 		if err != nil {
 			return err
 		}
-		log.Printf("synced D1 daily_rows=%d totals_rows=%d", len(dailyRows), len(totals))
-	}
 
-	if cfg.exportSnapshot != "" {
-		if err := writeSnapshot(cfg.exportSnapshot, updatedAt, startDate, endDate, dailyRows, totals); err != nil {
+		merged := make(map[stats.DailyKey]int64)
+		if err := collectGA4(ctx, startDate, endDate, norm, merged); err != nil {
 			return err
 		}
-		log.Printf("exported snapshot path=%s daily=%d totals=%d", cfg.exportSnapshot, len(dailyRows), len(totals))
+		if err := collectCloudflare(ctx, startDate, endDate, norm, merged); err != nil {
+			return err
+		}
+
+		dailyRows := stats.AggregateDailyRows(merged, updatedAt)
+		affectedPaths := collectUniquePaths(dailyRows)
+		log.Printf("collected daily_rows=%d unique_paths=%d", len(dailyRows), len(affectedPaths))
+
+		var totals []stats.TotalRow
+		if cfg.dryRun {
+			totals = stats.ComputeTotals(dailyRows, nil, updatedAt)
+			log.Printf("dry-run computed totals=%d (skipping D1 writes)", len(totals))
+		} else {
+			totals, err = syncToD1(ctx, dailyRows, affectedPaths, cfg.recomputeAll, updatedAt)
+			if err != nil {
+				return err
+			}
+			log.Printf("synced D1 daily_rows=%d totals_rows=%d", len(dailyRows), len(totals))
+		}
+
+		if cfg.exportSnapshot != "" {
+			if err := writeSnapshot(cfg.exportSnapshot, updatedAt, startDate, endDate, dailyRows, totals); err != nil {
+				return err
+			}
+			log.Printf("exported snapshot path=%s daily=%d totals=%d", cfg.exportSnapshot, len(dailyRows), len(totals))
+		}
+	}
+
+	if cfg.appDownloads {
+		if err := runAppDownloads(ctx, startDate, endDate, cfg.dryRun, updatedAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const defaultAppGitHubRepos = "xconnect=shipyard-products/xconnect-app,xworkmate=shipyard-products/xworkmate-app,xconnect-one=shipyard-products/xconnect-one"
+
+func runAppDownloads(ctx context.Context, startDate, endDate string, dryRun bool, updatedAt string) error {
+	merged := make(map[stats.AppDownloadDailyKey]int64)
+
+	// 1) Cloudflare CDN downloads (dl.xworktech.com + legacy dl.svc.plus)
+	cfAccountID := strings.TrimSpace(os.Getenv("CLOUDFLARE_ACCOUNT_ID"))
+	cfToken := strings.TrimSpace(os.Getenv("CLOUDFLARE_API_TOKEN"))
+	cfTargets := stats.ParseCFDownloadHosts(os.Getenv("CLOUDFLARE_DL_HOSTS"))
+	if len(cfTargets) > 0 && cfAccountID != "" && cfToken != "" {
+		cfClient, err := stats.NewCloudflareClient(cfAccountID, cfToken)
+		if err != nil {
+			return err
+		}
+		rows, err := cfClient.FetchDownloads(ctx, cfTargets, startDate, endDate)
+		if err != nil {
+			return err
+		}
+		for k, v := range rows {
+			merged[k] += v
+		}
+		log.Printf("collected app_downloads CF hosts=%d buckets=%d", len(cfTargets), len(rows))
+	} else {
+		log.Printf("skipping app_downloads CF collector: CLOUDFLARE_DL_HOSTS or Cloudflare credentials not set")
+	}
+
+	// 2) Aliyun CDN downloads (cn-dl.xworktech.com + legacy cn-dl.svc.plus)
+	aliKeyID := strings.TrimSpace(os.Getenv("ALICLOUD_ACCESS_KEY_ID"))
+	aliSecret := strings.TrimSpace(os.Getenv("ALICLOUD_ACCESS_KEY_SECRET"))
+	aliDomains := splitCSV(os.Getenv("ALIYUN_CDN_DL_DOMAINS"))
+	if len(aliDomains) > 0 && aliKeyID != "" && aliSecret != "" {
+		aliClient, err := stats.NewAliyunCDNClient(aliKeyID, aliSecret)
+		if err != nil {
+			return err
+		}
+		rows, err := aliClient.FetchDownloads(ctx, aliDomains, startDate, endDate)
+		if err != nil {
+			return err
+		}
+		for k, v := range rows {
+			merged[k] += v
+		}
+		log.Printf("collected app_downloads Aliyun domains=%d buckets=%d", len(aliDomains), len(rows))
+	} else {
+		log.Printf("skipping app_downloads Aliyun collector: ALICLOUD_ACCESS_KEY_ID/SECRET or ALIYUN_CDN_DL_DOMAINS not set")
+	}
+
+	// 3) GitHub Releases lifetime installer download counts (day_utc='cumulative')
+	reposRaw := strings.TrimSpace(os.Getenv("APP_GITHUB_REPOS"))
+	if reposRaw == "" {
+		reposRaw = defaultAppGitHubRepos
+	}
+	repoMap := stats.ParseAppGitHubRepos(reposRaw)
+	if len(repoMap) > 0 {
+		ghClient := stats.NewGitHubReleasesClient(os.Getenv("GITHUB_TOKEN"))
+		rows, err := ghClient.FetchDownloads(ctx, repoMap)
+		if err != nil {
+			return err
+		}
+		for k, v := range rows {
+			merged[k] = v
+		}
+		log.Printf("collected app_downloads GitHub repos=%d apps=%d", len(repoMap), len(rows))
+	}
+
+	// 4) Reserved store fetchers (gracefully skipped until credentials are added)
+	for _, f := range stats.NewReservedStoreFetchers() {
+		if !f.Configured() {
+			log.Printf("skipping app_downloads store=%s (reserved, credentials not configured)", f.Name())
+			continue
+		}
+		rows, err := f.Fetch(ctx, startDate, endDate)
+		if err != nil {
+			return err
+		}
+		for k, v := range rows {
+			merged[k] += v
+		}
+	}
+
+	dailyRows := stats.AggregateAppDownloadDailyRows(merged, updatedAt)
+	if dryRun {
+		totals := stats.ComputeAppDownloadTotals(dailyRows, updatedAt)
+		for _, t := range totals {
+			log.Printf("dry-run app=%s total=%d direct=%d store=%d breakdown=%s", t.AppID, t.Total, t.DirectTotal, t.StoreTotal, t.BreakdownJSON)
+		}
+		return nil
+	}
+
+	d1, err := stats.NewD1Client(cfAccountID, os.Getenv("CLOUDFLARE_D1_DATABASE_ID"), cfToken)
+	if err != nil {
+		return err
+	}
+	if len(dailyRows) > 0 {
+		if err := d1.UpsertAppDownloadDaily(ctx, dailyRows); err != nil {
+			return err
+		}
+	}
+	history, err := d1.LoadAppDownloadDaily(ctx)
+	if err != nil {
+		return err
+	}
+	totals := stats.ComputeAppDownloadTotals(history, updatedAt)
+	if len(totals) > 0 {
+		if err := d1.UpsertAppDownloadTotals(ctx, totals); err != nil {
+			return err
+		}
+	}
+	for _, t := range totals {
+		log.Printf("synced app=%s total=%d direct=%d store=%d breakdown=%s", t.AppID, t.Total, t.DirectTotal, t.StoreTotal, t.BreakdownJSON)
 	}
 	return nil
 }
