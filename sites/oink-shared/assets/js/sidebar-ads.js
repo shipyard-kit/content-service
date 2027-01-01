@@ -142,6 +142,16 @@
     return tier;
   }
 
+  function getSafeLocalStorage(win) {
+    var target = win !== undefined ? win : (typeof window !== 'undefined' ? window : null);
+    if (!target) return null;
+    try {
+      return target.localStorage || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function getOrCreateExperimentBucket(storage, rng) {
     var nextRand = typeof rng === 'function' ? rng : Math.random;
     if (storage && typeof storage.getItem === 'function') {
@@ -517,9 +527,7 @@
     slot.innerHTML = '';
     slot.hidden = true;
     slot.dataset.xwAdDismissed = '1';
-    if (typeof window !== 'undefined') {
-      recordDismissCooldown(window.localStorage, Date.now());
-    }
+    recordDismissCooldown(getSafeLocalStorage(), Date.now());
     emitGa4Event('house_ad_dismiss', {
       creative_id: creativeId || decision.effectiveMode || 'house',
       ad_provider: decision.adProvider,
@@ -1044,7 +1052,7 @@
     if (!VALID_SECTIONS[section]) return;
 
     // Respect 24h reader dismissal cooldown: do not fetch config or load any ad scripts.
-    if (isDismissedCooldownActive(window.localStorage, Date.now())) {
+    if (isDismissedCooldownActive(getSafeLocalStorage(), Date.now())) {
       slot.innerHTML = '';
       slot.hidden = true;
       return;
@@ -1063,7 +1071,8 @@
       if (!config || typeof config !== 'object') return;
       var nowSec = Math.floor(Date.now() / 1000);
       var tier = parseAdTierCookie(document.cookie || '', nowSec);
-      var bucket = getOrCreateExperimentBucket(window.localStorage);
+      var storage = getSafeLocalStorage();
+      var bucket = getOrCreateExperimentBucket(storage);
       var viewportWidth = isDesktop ? MIN_DESKTOP_WIDTH : 0;
 
       var decision = evaluateAdPolicy({
@@ -1071,7 +1080,7 @@
         tier: tier,
         bucket: bucket,
         viewportWidth: viewportWidth,
-        dismissed: isDismissedCooldownActive(window.localStorage, Date.now()),
+        dismissed: isDismissedCooldownActive(storage, Date.now()),
       });
 
       if (decision.shouldTrackEvaluation) {
@@ -1116,6 +1125,7 @@
     isSafeUrl: isSafeUrl,
     stripQueryAndHash: stripQueryAndHash,
     parseAdTierCookie: parseAdTierCookie,
+    getSafeLocalStorage: getSafeLocalStorage,
     getOrCreateExperimentBucket: getOrCreateExperimentBucket,
     isDismissedCooldownActive: isDismissedCooldownActive,
     recordDismissCooldown: recordDismissCooldown,

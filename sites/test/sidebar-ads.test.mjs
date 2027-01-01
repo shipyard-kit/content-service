@@ -383,6 +383,17 @@ test("reader dismiss cooldown (24h localStorage) suppresses ads cleanly and emit
   assert.equal(ads.isDismissedCooldownActive(brokenStorage, now), false);
   assert.equal(ads.recordDismissCooldown(brokenStorage, now), now + ads.DISMISS_COOLDOWN_MS);
 
+  // Strict browser where accessing window.localStorage getter itself throws SecurityError
+  const strictWindow = {};
+  Object.defineProperty(strictWindow, "localStorage", {
+    get() {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    },
+  });
+  assert.equal(ads.getSafeLocalStorage(strictWindow), null);
+  assert.equal(ads.isDismissedCooldownActive(ads.getSafeLocalStorage(strictWindow), now), false);
+  assert.equal(ads.getOrCreateExperimentBucket(ads.getSafeLocalStorage(strictWindow), () => 0.35), 35);
+
   // Policy suppresses rendering when dismissed=true
   const decision = ads.evaluateAdPolicy({
     config: BASE_CONFIG,
