@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { resolveLegacyDocRedirect } from "./redirects.ts";
 import { buildMcpServerCard, getMcpMode, handleMcpRequest, mcpCorsHeaders } from "./mcp.ts";
 import { handleEbookPdf, matchEbookPdfPath, type EbookPdfBucket } from "./ebook-pdf.ts";
+import { handleAppStatsRequest } from "./app-stats.ts";
 import {
   handlePageStatsRequest,
   handleTopPageStatsRequest,
@@ -454,6 +455,11 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     ["GET", "HEAD", "OPTIONS"],
     ["/docs/_api/page-stats/top", "/blogs/_api/page-stats/top", "/ebooks/_api/page-stats/top"],
     (c) => handleTopPageStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn, fetchFn }),
+  );
+  app.on(
+    ["GET", "HEAD", "OPTIONS"],
+    ["/docs/_api/app-stats", "/blogs/_api/app-stats", "/ebooks/_api/app-stats"],
+    (c) => handleAppStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn }),
   );
 
   // Canonical trailing-slash redirects for the three content homes, and legacy

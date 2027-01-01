@@ -205,3 +205,64 @@ func (c *D1Client) UpsertTotals(ctx context.Context, totals []TotalRow) error {
 	}
 	return nil
 }
+
+// UpsertAppDownloadDaily idempotently upserts app download daily rows into D1.
+func (c *D1Client) UpsertAppDownloadDaily(ctx context.Context, rows []AppDownloadDailyRow) error {
+	for start := 0; start < len(rows); start += d1DailyBatchSize {
+		end := min(start+d1DailyBatchSize, len(rows))
+		chunk := rows[start:end]
+		placeholders := make([]string, len(chunk))
+		params := make([]any, 0, len(chunk)*5)
+		for i, r := range chunk {
+			placeholders[i] = "(?, ?, ?, ?, ?)"
+			params = append(params, r.AppID, r.DayUTC, r.Source, r.Downloads, r.UpdatedAt)
+		}
+		sqlText := "INSERT INTO app_downloads_daily (app_id, day_utc, source, downloads, updated_at) VALUES " +
+			strings.Join(placeholders, ", ") +
+			" ON CONFLICT(app_id, day_utc, source) DO UPDATE SET downloads = excluded.downloads, updated_at = excluded.updated_at"
+		if _, err := c.Query(ctx, sqlText, params); err != nil {
+			return fmt.Errorf("upsert app_downloads_daily batch [%d:%d]: %w", start, end, err)
+		}
+	}
+	return nil
+}
+
+// LoadAppDownloadDaily reads all rows from app_downloads_daily for rollup recomputation.
+func (c *D1Client) LoadAppDownloadDaily(ctx context.Context) ([]AppDownloadDailyRow, error) {
+	rawRows, err := c.Query(ctx, "SELECT app_id, day_utc, source, downloads, updated_at FROM app_downloads_daily ORDER BY app_id, day_utc, source", nil)
+	if err != nil {
+		return nil, fmt.Errorf("read app_downloads_daily: %w", err)
+	}
+	out := make([]AppDownloadDailyRow, 0, len(rawRows))
+	for _, item := range rawRows {
+		var r AppDownloadDailyRow
+		if err := json.Unmarshal(item, &r); err != nil {
+			return nil, fmt.Errorf("decode AppDownloadDailyRow: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// UpsertAppDownloadTotals idempotently upserts cumulative app download totals into D1.
+func (c *D1Client) UpsertAppDownloadTotals(ctx context.Context, totals []AppDownloadTotalRow) error {
+	for start := 0; start < len(totals); start += d1TotalsBatchSize {
+		end := min(start+d1TotalsBatchSize, len(totals))
+		chunk := totals[start:end]
+		placeholders := make([]string, len(chunk))
+		params := make([]any, 0, len(chunk)*7)
+		for i, t := range chunk {
+			placeholders[i] = "(?, ?, ?, ?, ?, ?, ?)"
+			params = append(params, t.AppID, t.Total, t.DirectTotal, t.StoreTotal, t.BreakdownJSON, t.SinceDate, t.UpdatedAt)
+		}
+		sqlText := "INSERT INTO app_downloads_totals (app_id, total, direct_total, store_total, breakdown_json, since_date, updated_at) VALUES " +
+			strings.Join(placeholders, ", ") +
+			" ON CONFLICT(app_id) DO UPDATE SET total = excluded.total, direct_total = excluded.direct_total, " +
+			"store_total = excluded.store_total, breakdown_json = excluded.breakdown_json, " +
+			"since_date = excluded.since_date, updated_at = excluded.updated_at"
+		if _, err := c.Query(ctx, sqlText, params); err != nil {
+			return fmt.Errorf("upsert app_downloads_totals batch [%d:%d]: %w", start, end, err)
+		}
+	}
+	return nil
+}

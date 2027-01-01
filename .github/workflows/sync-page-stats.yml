@@ -43,7 +43,7 @@ jobs:
         with:
           go-version: "1.25"
 
-      - name: Authenticate to Vault and fetch Cloudflare & GA4 credentials
+      - name: Authenticate to Vault and fetch Cloudflare, GA4 & Aliyun credentials
         uses: hashicorp/vault-action@v4
         with:
           url: https://vault.svc.plus
@@ -54,7 +54,9 @@ jobs:
             kv/data/prod/serverless/cloudflare CLOUDFLARE_ACCOUNT_ID | CLOUDFLARE_ACCOUNT_ID ;
             kv/data/prod/serverless/cloudflare CLOUDFLARE_API_TOKEN | CLOUDFLARE_API_TOKEN ;
             kv/data/prod/platform/gcp/ga4-content-stats service_account_json | GA4_SERVICE_ACCOUNT_JSON ;
-            kv/data/prod/platform/gcp/ga4-content-stats ga4_property_id | GA4_PROPERTY_ID
+            kv/data/prod/platform/gcp/ga4-content-stats ga4_property_id | GA4_PROPERTY_ID ;
+            kv/data/prod/platform/alicloud access_key_id | ALICLOUD_ACCESS_KEY_ID ;
+            kv/data/prod/platform/alicloud access_key_secret | ALICLOUD_ACCESS_KEY_SECRET
 
       - name: Run stats-sync
         env:
@@ -66,6 +68,13 @@ jobs:
           CLOUDFLARE_SITE_TAGS: "ce0e67182aaa4fc29e98e32570ad294e,57d777d5dc18460bb23a6a09ed78aec0,576efddbc46d4252b60e7a28eb4fa809"
           # xworktech.com, xworkmate.com
           CLOUDFLARE_ZONE_IDS: "a342f194bf4f598ee62709ea2e4c885d,be406bf7e094a41e74c31ba53ab4a76e"
+          # Cumulative app download stats (direct channels + reserved store adapters)
+          SYNC_APP_DOWNLOADS: "true"
+          CLOUDFLARE_DL_HOSTS: "dl.xworktech.com:a342f194bf4f598ee62709ea2e4c885d,dl.svc.plus:bf3427f83a2c52c8285ab3d741a6ee27"
+          ALIYUN_CDN_DL_DOMAINS: "cn-dl.xworktech.com,cn-dl.svc.plus"
+          ALICLOUD_ACCESS_KEY_ID: ${{ env.ALICLOUD_ACCESS_KEY_ID }}
+          ALICLOUD_ACCESS_KEY_SECRET: ${{ env.ALICLOUD_ACCESS_KEY_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
           GA4_PROPERTY_ID: ${{ env.GA4_PROPERTY_ID || '566401945' }}
           GA4_SERVICE_ACCOUNT_JSON: ${{ env.GA4_SERVICE_ACCOUNT_JSON }}
           BACKFILL_FROM: ${{ inputs.backfill_from }}
