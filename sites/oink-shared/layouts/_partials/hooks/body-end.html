@@ -3,4 +3,21 @@
   {{- with resources.Get "js/page-stats.js" | minify | fingerprint -}}
 <script defer src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous"></script>
   {{- end -}}
+  {{- $adsEnabled := false -}}
+  {{- with .Site.Params.ads -}}
+    {{- if .enabled -}}
+      {{- $adsEnabled = true -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $adsEligible := and
+      $adsEnabled
+      .IsPage
+      (eq .Kind "page")
+      (in (slice "blog" "book") .Type)
+      (not (hasPrefix (.RelPermalink | default "") "/docs/")) -}}
+  {{- if $adsEligible -}}
+    {{- with resources.Get "js/sidebar-ads.js" | minify | fingerprint -}}
+<script defer src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}" crossorigin="anonymous"></script>
+    {{- end -}}
+  {{- end -}}
 {{- end -}}

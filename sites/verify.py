@@ -280,6 +280,56 @@ def verify_ebook_pdfs(root: Path, ebooks_report: dict):
     print(f"Verified /ebooks/ PDF reader: {len(books)} books in manifest, {static} static PDFs, reader pages present")
 
 
+def verify_no_ad_leakage(root: Path, ebooks_report: dict | None = None):
+    """Ensure ad slots and sidebar-ads scripts NEVER appear on /docs/*, index/list, or shelf pages."""
+    forbidden_markers = ("data-xw-ad-slot", "sidebar-ads")
+    checked_paths: list[Path] = []
+
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        checked_paths.extend(sorted(docs_dir.rglob("*.html")))
+
+    blogs_dir = root / "blogs"
+    if blogs_dir.is_dir():
+        for rel in ("index.html", "en/index.html"):
+            candidate = blogs_dir / rel
+            if candidate.is_file():
+                checked_paths.append(candidate)
+        checked_paths.extend(sorted(blogs_dir.glob("0*/index.html")))
+        checked_paths.extend(sorted(blogs_dir.glob("en/0*/index.html")))
+        for tax_dir in ("tags", "en/tags", "categories", "en/categories"):
+            tpath = blogs_dir / tax_dir
+            if tpath.is_dir():
+                checked_paths.extend(sorted(tpath.rglob("*.html")))
+
+    ebooks_dir = root / "ebooks"
+    if ebooks_dir.is_dir():
+        for rel in ("index.html", "en/index.html", "reader/index.html", "en/reader/index.html"):
+            candidate = ebooks_dir / rel
+            if candidate.is_file():
+                checked_paths.append(candidate)
+        for slug in sorted((ebooks_report or {}).get("books") or {}):
+            for book_root in (ebooks_dir / slug / "index.html", ebooks_dir / "en" / slug / "index.html"):
+                if book_root.is_file():
+                    checked_paths.append(book_root)
+
+    leaks: list[str] = []
+    seen: set[Path] = set()
+    for html_file in checked_paths:
+        if html_file in seen or not html_file.is_file():
+            continue
+        seen.add(html_file)
+        content = html_file.read_text(encoding="utf-8")
+        for marker in forbidden_markers:
+            if marker in content:
+                leaks.append(f"{html_file.relative_to(root)} contains forbidden ad marker '{marker}'")
+
+    if leaks:
+        sample = "\n".join(leaks[:25])
+        raise SystemExit(f"Ad slot leakage detected ({len(leaks)} violations):\n{sample}")
+    print(f"Verified zero ad leakage across {len(seen)} docs/index/shelf HTML files")
+
+
 def verify_cf_quotas(root: Path):
     total_files = 0
     oversized = []
@@ -398,6 +448,7 @@ if __name__ == "__main__":
     if data.get("ebooks"):
         verify_ebooks(args.bundle, data["ebooks"], args.require_full_parity)
         verify_ebook_pdfs(args.bundle, data["ebooks"])
+    verify_no_ad_leakage(args.bundle, data.get("ebooks"))
     verify_cf_quotas(args.bundle)
     fix_offline_search_indexes(args.bundle)
     normalize_sitemap_locs(args.bundle)

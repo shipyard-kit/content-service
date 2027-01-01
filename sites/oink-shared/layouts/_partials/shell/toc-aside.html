@@ -28,6 +28,20 @@
         $p.Site.Language.Lang $rootKey $exclude -}}
   {{- $taxonomyHTML = printf "%s%s" $switcher $terms | strings.TrimSpace | safeHTML -}}
 {{- end -}}
+{{- $adsEnabled := false -}}
+{{- with $p.Site.Params.ads -}}
+  {{- if .enabled -}}
+    {{- $adsEnabled = true -}}
+  {{- end -}}
+{{- end -}}
+{{- $adsEligible := and
+    (eq (lower ($p.Store.Get "tdOutputFormat" | default "html")) "html")
+    $adsEnabled
+    $p.IsPage
+    (eq $p.Kind "page")
+    (in (slice "blog" "book") $p.Type)
+    (not (hasPrefix ($p.RelPermalink | default "") "/docs/")) -}}
+{{- /* Keep outer aside gate unchanged so we NEVER force-open a right sidebar on pages that didn't already have one. */ -}}
 {{- if or $hasToc $taxonomyHTML $backlinkSources -}}
 <aside class="td-shell-toc d-print-none" aria-label="{{ T (cond $hasToc "toc_on_this_page" "ui_page_annotation") }}">
   <div class="td-shell-toc__panel">
@@ -78,6 +92,9 @@
       {{- end }}
       {{ $taxonomyHTML }}
     </div>
+    {{- if $adsEligible }}
+    <aside class="xw-sidebar-ad-slot d-print-none" data-xw-ad-slot data-nosnippet aria-label="Sponsored" hidden data-ad-section="{{ if eq $p.Type "book" }}ebooks{{ else }}blogs{{ end }}" data-page-type="{{ $p.Type }}" data-article-path="{{ $p.RelPermalink }}" data-article-tags="{{ delimit ($p.Params.tags | default slice) "," }}" data-lang="{{ $p.Lang }}"></aside>
+    {{- end }}
   </div>
 </aside>
 <div class="td-shell-toc-float d-print-none">

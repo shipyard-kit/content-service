@@ -9,6 +9,11 @@ import {
   type PageStatsD1Database,
   type WaitUntilContext,
 } from "./page-stats.ts";
+import {
+  handleAdsConfigRequest,
+  handleAdTierClearRequest,
+  handleAdTierSyncRequest,
+} from "./ads.ts";
 
 export interface ContentEdgeEnv {
   CONTENT_PAGES_ORIGIN?: string;
@@ -21,6 +26,10 @@ export interface ContentEdgeEnv {
   EBOOKS_PDF_R2_BASE_URL?: string;
   /** Optional Cloudflare D1 database for cumulative page view statistics. */
   CONTENT_STATS_DB?: PageStatsD1Database;
+  /** Optional upstream origin URL for public Ads Provider configuration. */
+  ADS_CONFIG_ORIGIN?: string;
+  /** Optional HMAC-SHA256 secret shared with portal for verifying zero-PII ad-tier handoff tokens. */
+  AD_TIER_SIGNING_SECRET?: string;
 }
 
 export interface ContentEdgeDeps {
@@ -455,6 +464,27 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     ["/docs/_api/page-stats/top", "/blogs/_api/page-stats/top", "/ebooks/_api/page-stats/top"],
     (c) => handleTopPageStatsRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, now: nowFn, fetchFn }),
   );
+
+  // Public Ads Provider config cache & first-party ad-tier cookie handoff.
+  // Mounted strictly under /blogs/_api/* and /ebooks/_api/* — NEVER under /docs/_api/*.
+  app.on(
+    ["GET", "HEAD", "OPTIONS"],
+    ["/blogs/_api/ads-config", "/ebooks/_api/ads-config"],
+    (c) => handleAdsConfigRequest(c.req.raw, c.env, getExecutionCtx(c), { cache: deps.cache, fetchFn }),
+  );
+  app.on(
+    ["GET"],
+    ["/blogs/_api/ad-tier/sync", "/ebooks/_api/ad-tier/sync"],
+    (c) => handleAdTierSyncRequest(c.req.raw, c.env, { now: nowFn }),
+  );
+  app.on(
+    ["GET"],
+    ["/blogs/_api/ad-tier/clear", "/ebooks/_api/ad-tier/clear"],
+    (c) => handleAdTierClearRequest(c.req.raw),
+  );
+  app.all("/docs/_api/ads-config", () => unavailable("Not Found", 404, "cf-worker-not-found"));
+  app.all("/docs/_api/ad-tier", () => unavailable("Not Found", 404, "cf-worker-not-found"));
+  app.all("/docs/_api/ad-tier/*", () => unavailable("Not Found", 404, "cf-worker-not-found"));
 
   // Canonical trailing-slash redirects for the three content homes, and legacy
   // /<site>/zh(/) language roots (Chinese is the default language served at the

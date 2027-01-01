@@ -53,6 +53,8 @@ markup:
     noClasses: false
 
 params:
+  ads:
+    enabled: true
   # Default social card image for pages without their own images.
   images:
     - https://xworktech.com/marketing/xworkmate-suite-hero.png
