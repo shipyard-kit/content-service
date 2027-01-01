@@ -794,14 +794,14 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   --xw-ad-link: var(--blog-link, var(--bs-primary, #0058bd));
   display: flex;
   flex-direction: column;
-  gap: .6rem;
-  padding: .75rem;
+  gap: .45rem;
+  padding: .6rem .65rem;
   border: 1px solid var(--xw-ad-border);
   border-radius: .75rem;
   background: var(--xw-ad-bg);
   color: var(--xw-ad-heading);
   font-size: .8125rem;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 [data-bs-theme="dark"] .xw-ad-card {
@@ -871,26 +871,29 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   border: 1px solid var(--xw-ad-border);
   background: var(--bs-body-bg, #fff);
   aspect-ratio: 16 / 9;
+  max-height: 120px;
 }
 
 .xw-ad-card__img {
   display: block;
   width: 100%;
   height: 100%;
+  max-height: 120px;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
 }
 
 .xw-ad-card__body {
   display: flex;
   flex-direction: column;
-  gap: .35rem;
+  gap: .25rem;
 }
 
 .xw-ad-card__title {
   color: var(--xw-ad-heading);
-  font-size: .9rem;
+  font-size: .875rem;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.28;
   text-decoration: none;
 }
 
@@ -903,20 +906,20 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
 .xw-ad-card__desc {
   margin: 0;
   color: var(--xw-ad-muted);
-  font-size: .78rem;
-  line-height: 1.45;
+  font-size: .75rem;
+  line-height: 1.4;
 }
 
 .xw-ad-card__cta {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-block-start: .25rem;
-  padding: .38rem .7rem;
+  margin-block-start: .2rem;
+  padding: .34rem .65rem;
   border-radius: .45rem;
   background: var(--xw-ad-link);
   color: #fff !important;
-  font-size: .78rem;
+  font-size: .76rem;
   font-weight: 600;
   text-decoration: none;
   transition: opacity .15s ease;
@@ -933,11 +936,11 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
 .xw-ad-card__footer {
   display: flex;
   flex-direction: column;
-  gap: .28rem;
-  padding-block-start: .55rem;
+  gap: .22rem;
+  padding-block-start: .45rem;
   border-block-start: 1px solid var(--xw-ad-border);
-  font-size: .72rem;
-  line-height: 1.35;
+  font-size: .71rem;
+  line-height: 1.32;
 }
 
 .xw-ad-card__adfree {
@@ -962,4 +965,74 @@ html:not([data-bs-theme]) .td-home:has(.xworktech-ebooks-shelf) {
   opacity: 1;
   text-decoration: underline;
   text-underline-offset: .16em;
+}
+
+/* Lightweight zero-PII navbar account status pill (/docs/, /blogs/, /ebooks/) */
+.xw-account-nav[hidden] {
+  display: none !important;
+}
+
+.xw-account-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  margin-inline-start: .4rem;
+  vertical-align: middle;
+}
+
+.xw-account-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: .18rem .58rem;
+  border-radius: 999px;
+  border: 1px solid var(--blog-rule, var(--bs-border-color, #d0d7de));
+  background: var(--bs-tertiary-bg, rgba(15, 23, 42, .04));
+  color: var(--bs-body-color, #1e293b);
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.xw-account-pill:hover {
+  border-color: var(--blog-link, var(--bs-primary, #0058bd));
+  color: var(--blog-link, var(--bs-primary, #0058bd));
+  text-decoration: none;
+}
+
+.xw-account-pill--paid {
+  border-color: color-mix(in srgb, var(--blog-link, #0058bd) 45%, transparent);
+  background: var(--blog-selected, rgba(0, 88, 189, .08));
+  color: var(--blog-link, #0058bd);
+}
+
+.xw-account-clear {
+  color: var(--blog-muted, var(--bs-secondary-color, #64748b));
+  font-size: .72rem;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+  opacity: .8;
+  transition: opacity .15s ease, color .15s ease;
+}
+
+.xw-account-clear:hover {
+  opacity: 1;
+  color: var(--blog-link, var(--bs-primary, #0058bd));
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+[data-bs-theme="dark"] .xw-account-pill {
+  border-color: var(--blog-rule, #344156);
+  background: rgba(255, 255, 255, .06);
+  color: var(--bs-body-color, #e8eefb);
+}
+
+[data-bs-theme="dark"] .xw-account-pill--paid {
+  border-color: color-mix(in srgb, var(--blog-link, #a5c9ff) 45%, transparent);
+  background: var(--blog-selected, rgba(165, 201, 255, .14));
+  color: var(--blog-link, #a5c9ff);
 }
