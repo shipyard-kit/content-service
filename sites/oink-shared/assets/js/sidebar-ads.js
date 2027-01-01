@@ -347,7 +347,7 @@
     return { raw: clean, tokens: map };
   }
 
-  function selectHouseAd(houseAds, articleTags, articlePath) {
+  function selectHouseAd(houseAds, _articleTags, _articlePath, rngFn) {
     if (!Array.isArray(houseAds) || houseAds.length === 0) return null;
     var enabled = [];
     for (var i = 0; i < houseAds.length; i += 1) {
@@ -359,36 +359,14 @@
       enabled.push(item);
     }
     if (enabled.length === 0) return null;
+    if (enabled.length === 1) return enabled[0];
 
-    var pageTagList = normalizeTokens(articleTags);
-    var pageTagSet = {};
-    for (var t = 0; t < pageTagList.length; t += 1) {
-      pageTagSet[pageTagList[t]] = true;
-    }
-    var pathInfo = tokenizePath(articlePath);
-
-    var best = enabled[0];
-    var bestScore = -1;
-
-    for (var c = 0; c < enabled.length; c += 1) {
-      var creative = enabled[c];
-      var cTags = normalizeTokens(creative.tags);
-      var score = 0;
-      for (var k = 0; k < cTags.length; k += 1) {
-        var tag = cTags[k];
-        if (pageTagSet[tag]) {
-          score += 3;
-        } else if (pathInfo.tokens[tag] || (tag.length >= 2 && pathInfo.raw.indexOf(tag) !== -1)) {
-          score += 1;
-        }
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        best = creative;
-      }
-    }
-
-    return best;
+    var rng = typeof rngFn === 'function' ? rngFn : Math.random;
+    var raw = Number(rng());
+    if (!isFinite(raw) || raw < 0) raw = 0;
+    if (raw >= 1) raw = 0.999999999;
+    var idx = Math.floor(raw * enabled.length);
+    return enabled[idx];
   }
 
   function buildGa4EventPayload(eventName, params) {
