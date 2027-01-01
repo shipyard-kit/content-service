@@ -172,7 +172,8 @@ jobs:
       - name: Extract Pages bundle
         run: tar -xzf content-pages.tar.gz
 
-      - name: Authenticate to Vault and fetch Cloudflare credentials
+      - name: Authenticate to Vault and fetch Cloudflare and Ads signing credentials
+        id: vault-secrets
         uses: hashicorp/vault-action@v4
         with:
           url: https://vault.svc.plus
@@ -181,16 +182,23 @@ jobs:
           jwtGithubAudience: vault
           secrets: |
             kv/data/prod/serverless/cloudflare CLOUDFLARE_ACCOUNT_ID | CLOUDFLARE_ACCOUNT_ID ;
-            kv/data/prod/serverless/cloudflare CLOUDFLARE_API_TOKEN | CLOUDFLARE_API_TOKEN
+            kv/data/prod/serverless/cloudflare CLOUDFLARE_API_TOKEN | CLOUDFLARE_API_TOKEN ;
+            kv/data/prod/services/ads/runtime/ad-tier-signing signing_secret | AD_TIER_SIGNING_SECRET
 
       - name: Deploy content-service-edge Worker
         working-directory: workers/content-edge
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ env.CLOUDFLARE_API_TOKEN }}
+          AD_TIER_SIGNING_SECRET: ${{ steps.vault-secrets.outputs.AD_TIER_SIGNING_SECRET }}
         run: |
           set -euo pipefail
           npx wrangler deploy
+          if [[ -n "${AD_TIER_SIGNING_SECRET:-}" ]]; then
+            printf '%s' "$AD_TIER_SIGNING_SECRET" | npx wrangler secret put AD_TIER_SIGNING_SECRET
+          else
+            echo "AD_TIER_SIGNING_SECRET not populated; skipping wrangler secret sync (ad-tier handoff stays fail-closed)."
+          fi
 
       - name: Ensure Cloudflare Pages project exists and deploy static bundle
         env:
