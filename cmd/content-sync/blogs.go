@@ -455,15 +455,33 @@ func readArticle(file string, raw []byte) (*article, bool, error) {
 		}
 	}
 	key, _, _ := strings.Cut(stem, "/")
+	var directoryCategory string
 	for _, col := range columns {
 		if col.key == key {
-			meta["categories"] = []string{col.title.forLang(lang)}
+			directoryCategory = col.title.forLang(lang)
 			break
 		}
 	}
-	if _, ok := meta["categories"]; !ok {
-		meta["categories"] = []string{wordSpace.ReplaceAllString(key, " ")}
+	if directoryCategory == "" {
+		directoryCategory = wordSpace.ReplaceAllString(key, " ")
 	}
+	// The directory decides the article's primary column. Authored
+	// `categories` add further column membership without moving the file,
+	// so the public URL stays unchanged.
+	categories := []string{directoryCategory}
+	for _, extra := range authoredBlogCategories(source["categories"], lang) {
+		duplicate := false
+		for _, existing := range categories {
+			if existing == extra {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			categories = append(categories, extra)
+		}
+	}
+	meta["categories"] = categories
 	// Hugo supplies the page H1 from front matter. A matching source H1
 	// would otherwise appear twice in the article and in the Markdown output.
 	leading := bytes.TrimLeft(body, "\r\n")
@@ -788,4 +806,45 @@ func blogImagePublicURL(image, baseURL string) string {
 		base = "https://xworktech.com"
 	}
 	return base + image
+}
+
+// authoredBlogCategories reads the optional source `categories` list (or a
+// single string). Column titles are localized, so an English article may name
+// a column by its Chinese title or directory key; those are normalized to the
+// title of the article's language. Values that name no declared column are ignored.
+func authoredBlogCategories(value any, lang string) []string {
+	var raw []string
+	switch v := value.(type) {
+	case string:
+		raw = append(raw, v)
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				raw = append(raw, s)
+			}
+		}
+	case []string:
+		raw = append(raw, v...)
+	}
+	var out []string
+	for _, item := range raw {
+		name := strings.TrimSpace(item)
+		if name == "" {
+			continue
+		}
+		known := false
+		for _, col := range columns {
+			if name == col.key || name == col.title.zh || name == col.title.en {
+				name = col.title.forLang(lang)
+				known = true
+				break
+			}
+		}
+		// Only declared columns add membership; other authored values keep
+		// the previous behavior of not producing category pages.
+		if known {
+			out = append(out, name)
+		}
+	}
+	return out
 }
