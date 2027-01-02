@@ -49,6 +49,7 @@ var columns = []column{
 	{"04-infra-platform", localized{"基础设施与平台", "Infrastructure & Platforms"}, localized{"云、网络与平台工程实践。", "Cloud, networking, and platform engineering practices."}},
 	{"05-data-ai", localized{"数据与 AI", "Data & AI"}, localized{"数据系统、模型与智能体实践。", "Data systems, models, and agent engineering."}},
 	{"06-workshops", localized{"工作坊", "Workshops"}, localized{"技术工作坊与动手练习。", "Technical workshops and hands-on exercises."}},
+	{"07-product-updates", localized{"产品动态", "Product Updates"}, localized{"产品发布、版本更新与功能动态。", "Product releases, version updates, and feature news."}},
 }
 
 type article struct {

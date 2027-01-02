@@ -967,6 +967,8 @@ func resolveBlogCategory(segments []string) *BlogCategory {
 		return &BlogCategory{Key: "data-ai", Label: "Data & AI"}
 	case "06-workshops":
 		return &BlogCategory{Key: "workshops", Label: "Workshops"}
+	case "07-product-updates":
+		return &BlogCategory{Key: "product-updates", Label: "Product Updates"}
 	case "00-global":
 		if len(segments) > 1 && segments[1] == "essays" {
 			return &BlogCategory{Key: "essays", Label: "随笔&观察"}

@@ -471,6 +471,7 @@ const BLOG_COLUMN_PATHS = new Set([
   "/blogs/04-infra-platform/",
   "/blogs/05-data-ai/",
   "/blogs/06-workshops/",
+  "/blogs/07-product-updates/",
   "/blogs/en/00-global/",
   "/blogs/en/01-id-security/",
   "/blogs/en/02-iac-devops/",
@@ -478,6 +479,7 @@ const BLOG_COLUMN_PATHS = new Set([
   "/blogs/en/04-infra-platform/",
   "/blogs/en/05-data-ai/",
   "/blogs/en/06-workshops/",
+  "/blogs/en/07-product-updates/",
 ]);
 
 const SECTION_HOMES = new Set([

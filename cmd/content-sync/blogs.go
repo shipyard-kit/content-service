@@ -46,6 +46,7 @@ var columns = []column{
 	{"04-infra-platform", localized{"基础设施与平台", "Infrastructure & Platforms"}, localized{"XConnect 跨平台加速、XConnect Zero 零信任互联与云中立平台工程。", "XConnect acceleration, XConnect Zero overlay networking, and cloud-neutral platform engineering."}},
 	{"05-data-ai", localized{"数据与 AI", "Data & AI"}, localized{"数据底座、多模型路由与智能体工作空间工程实践。", "Data infrastructure, multi-model routing, and agent workspace engineering."}},
 	{"06-workshops", localized{"工作坊", "Workshops"}, localized{"面向自主部署与云原生工程的实战工作坊。", "Hands-on workshops for self-hosted cloud-neutral engineering."}},
+	{"07-product-updates", localized{"产品动态", "Product Updates"}, localized{"围绕 XWorkmate、XConnect、AI Workspace 与 Open Platform 的产品发布、版本更新与功能动态。", "Product releases, version updates, and feature news for XWorkmate, XConnect, AI Workspace, and Open Platform."}},
 }
 
 type article struct {
