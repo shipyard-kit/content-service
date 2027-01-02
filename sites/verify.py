@@ -12,7 +12,7 @@ from xml.etree import ElementTree
 CANONICAL_HOST = "xworktech.com"
 BLOG_COLUMNS = (
     "00-global", "01-id-security", "02-iac-devops", "03-observability",
-    "04-infra-platform", "05-data-ai", "06-workshops",
+    "04-infra-platform", "05-data-ai", "06-workshops", "07-product-updates",
 )
 CF_PAGES_MAX_FILES = 18_000
 CF_PAGES_MAX_FILE_BYTES = 20 * 1024 * 1024

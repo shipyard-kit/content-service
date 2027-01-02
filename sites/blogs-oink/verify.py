@@ -11,7 +11,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 CANONICAL_HOST = "xworktech.com"
 COLUMNS = (
     "00-global", "01-id-security", "02-iac-devops", "03-observability",
-    "04-infra-platform", "05-data-ai", "06-workshops",
+    "04-infra-platform", "05-data-ai", "06-workshops", "07-product-updates",
 )
 
 
