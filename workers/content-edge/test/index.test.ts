@@ -646,3 +646,25 @@ test("retired /ebooks/google-2026-70-tips paths 301 to the single-page solution 
     assert.equal(res.status, 200, `expected 200 for ${keep}`);
   }
 });
+
+test("301 redirects double-prefix logo.svg, /docs/ebooks, /_print/*, and legacy blog paths", async () => {
+  const app = createApp({ cache: null });
+
+  const cases: [string, string][] = [
+    ["https://xworktech.com/docs/docs/icons/logo.svg", "/docs/icons/logo.svg"],
+    ["https://xworktech.com/ebooks/ebooks/icons/logo.svg", "/ebooks/icons/logo.svg"],
+    ["https://xworktech.com/blogs/blogs/icons/logo.svg", "/blogs/icons/logo.svg"],
+    ["https://xworktech.com/docs/ebooks", "/ebooks/"],
+    ["https://xworktech.com/docs/ebooks/", "/ebooks/"],
+    ["https://xworktech.com/docs/_print/", "/docs/"],
+    ["https://xworktech.com/docs/_print/get-started/", "/docs/get-started/"],
+    ["https://xworktech.com/blogs/04-infra-platform/apisix/README/", "/blogs/04-infra-platform/"],
+    ["https://xworktech.com/blogs/tags/acceptance/", "/blogs/tags/"],
+  ];
+
+  for (const [url, expectedLocation] of cases) {
+    const res = await app.request(url);
+    assert.equal(res.status, 301, `Expected 301 for ${url}, got ${res.status}`);
+    assert.equal(res.headers.get("location"), expectedLocation, `Unexpected location for ${url}`);
+  }
+});

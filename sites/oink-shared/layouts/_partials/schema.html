@@ -1,0 +1,204 @@
+{{- /* Unified Schema.org JSON-LD for /docs/, /blogs/, and /ebooks/.
+       Overrides OINK's default schema.html so every HTML page emits a single
+       authoritative @graph without duplicate <script type="application/ld+json">
+       blocks, with guaranteed non-empty description, XWork Technologies LLC
+       publisher/author attribution, BlogPosting keywords/articleSection, and
+       BreadcrumbList across all content sub-sites. */ -}}
+{{- $outputFormat := lower (.Store.Get "tdOutputFormat" | default "html") -}}
+{{- $emptySite := partialCached "content/site-empty.html" .Site .Site.Language.Lang .Site.Version.Name .Site.Role.Name -}}
+{{- if and (eq $outputFormat "html") (ne .Kind "404") (not $emptySite) -}}
+  {{- $pageURL := partial "seo/page-url.html" . -}}
+  {{- $lang := partial "language-tag.html" . -}}
+  {{- $desc := trim (partial "page-description.html" .) "\n\r\t " -}}
+  {{- if not $desc -}}
+    {{- $desc = trim (.Site.Params.description | default .Site.Title) "\n\r\t " -}}
+  {{- end -}}
+  {{- $image := "" -}}
+  {{- with index (partial "_funcs/get-page-images.html" .) 0 -}}
+    {{- $image = .Permalink -}}
+  {{- end -}}
+  {{- $siteTitle := trim .Site.Title "\n\r\t " -}}
+  {{- $homeHTML := partial "content/published-html.html" .Site.Home -}}
+  {{- $siteURL := .Site.BaseURL -}}
+  {{- with $homeHTML }}{{ $siteURL = .Permalink }}{{ end -}}
+  {{- $title := trim .Title "\n\r\t " -}}
+  {{- if eq .Kind "taxonomy" -}}
+    {{- $title = trim (partial "taxonomy-label.html" (dict "page" . "key" .Data.Plural)) "\n\r\t " -}}
+  {{- end -}}
+  {{- if not $title }}{{ $title = $siteTitle }}{{ end -}}
+
+  {{- $entityData := partial "seo/entity-schema.html" . -}}
+  {{- $publisher := index $entityData "publisher" -}}
+  {{- $about := index $entityData "about" -}}
+
+  {{- $published := .PublishDate -}}
+  {{- if $published.IsZero }}{{ $published = .Date }}{{ end -}}
+  {{- $modified := .Lastmod -}}
+  {{- with .Params.updated -}}
+    {{- $parsed := time.AsTime . -}}
+    {{- if not $parsed.IsZero }}{{ $modified = $parsed }}{{ end -}}
+  {{- end -}}
+  {{- if $published.IsZero }}{{ $published = $modified }}{{ end -}}
+
+  {{- /* Resolve author(s); fall back to XWork Technologies LLC Organization. */ -}}
+  {{- $authorEntities := slice -}}
+  {{- range partial "authors-resolve.html" . -}}
+    {{- $authorName := trim .name "\n\r\t " -}}
+    {{- if $authorName -}}
+      {{- $person := dict "@type" "Person" "name" $authorName -}}
+      {{- with partial "content/published-html.html" .page -}}
+        {{- $person = merge $person (dict "url" .Permalink) -}}
+      {{- end -}}
+      {{- $authorEntities = $authorEntities | append $person -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if eq (len $authorEntities) 0 -}}
+    {{- range partial "authors-legacy.html" . -}}
+      {{- $authorName := trim .name "\n\r\t " -}}
+      {{- if $authorName -}}
+        {{- $authorEntities = $authorEntities | append (dict "@type" "Person" "name" $authorName) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $authorValue := $publisher -}}
+  {{- if gt (len $authorEntities) 0 -}}
+    {{- $authorValue = cond (eq (len $authorEntities) 1) (index $authorEntities 0) $authorEntities -}}
+  {{- end -}}
+
+  {{- $entity := dict -}}
+  {{- if .IsHome -}}
+    {{- $entity = dict
+      "@type" "CollectionPage"
+      "name" $title
+      "url" $pageURL
+      "inLanguage" $lang
+      "publisher" $publisher
+    -}}
+    {{- with $desc }}{{ $entity = merge $entity (dict "description" .) }}{{ end -}}
+    {{- with $image }}{{ $entity = merge $entity (dict "image" .) }}{{ end -}}
+    {{- if $siteTitle -}}
+      {{- $entity = merge $entity (dict "isPartOf" (dict "@type" "WebSite" "name" $siteTitle "url" $siteURL)) -}}
+    {{- end -}}
+  {{- else if and (eq .Kind "term") (eq .Data.Plural "authors") -}}
+    {{- $personName := trim (or $title .LinkTitle) "\n\r\t " -}}
+    {{- $person := dict "@type" "Person" "name" $personName "url" $pageURL -}}
+    {{- with $desc }}{{ $person = merge $person (dict "description" .) }}{{ end -}}
+    {{- $entity = dict "@type" "ProfilePage" "url" $pageURL "inLanguage" $lang "mainEntity" $person "publisher" $publisher -}}
+    {{- with $title }}{{ $entity = merge $entity (dict "name" .) }}{{ end -}}
+    {{- with $desc }}{{ $entity = merge $entity (dict "description" .) }}{{ end -}}
+    {{- with $image }}{{ $entity = merge $entity (dict "image" .) }}{{ end -}}
+    {{- if not $modified.IsZero -}}
+      {{- $entity = merge $entity (dict "dateModified" ($modified.Format "2006-01-02T15:04:05-07:00")) -}}
+    {{- end -}}
+  {{- else if .IsPage -}}
+    {{- $schemaType := "WebPage" -}}
+    {{- if ne (lower .Layout) "landing" -}}
+      {{- if eq .Type "blog" -}}
+        {{- $schemaType = "BlogPosting" -}}
+      {{- else if eq .Type "book" -}}
+        {{- $schemaType = "Chapter" -}}
+      {{- else if in (slice "docs" "swagger") .Type -}}
+        {{- $schemaType = "TechArticle" -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $isArticle := in (slice "BlogPosting" "TechArticle" "Chapter") $schemaType -}}
+    {{- $entity = dict
+      "@type" $schemaType
+      "url" $pageURL
+      "inLanguage" $lang
+      "publisher" $publisher
+      "author" $authorValue
+    -}}
+    {{- if $isArticle -}}
+      {{- $entity = merge $entity (dict "headline" $title "mainEntityOfPage" (dict "@type" "WebPage" "@id" $pageURL)) -}}
+      {{- if eq $schemaType "Chapter" -}}
+        {{- $entity = merge $entity (dict "name" $title) -}}
+      {{- end -}}
+    {{- else -}}
+      {{- $entity = merge $entity (dict "name" $title) -}}
+    {{- end -}}
+    {{- with $desc }}{{ $entity = merge $entity (dict "description" .) }}{{ end -}}
+    {{- with $image }}{{ $entity = merge $entity (dict "image" .) }}{{ end -}}
+    {{- if not $published.IsZero -}}
+      {{- $entity = merge $entity (dict "datePublished" ($published.Format "2006-01-02T15:04:05-07:00")) -}}
+    {{- end -}}
+    {{- if not $modified.IsZero -}}
+      {{- $entity = merge $entity (dict "dateModified" ($modified.Format "2006-01-02T15:04:05-07:00")) -}}
+    {{- end -}}
+    {{- if eq $schemaType "BlogPosting" -}}
+      {{- $tags := slice -}}
+      {{- range (.Params.tags | default slice) -}}
+        {{- $t := trim (printf "%v" .) "\n\r\t " -}}
+        {{- if $t }}{{ $tags = $tags | append $t }}{{ end -}}
+      {{- end -}}
+      {{- if gt (len $tags) 0 -}}
+        {{- $entity = merge $entity (dict "keywords" (delimit $tags ", ")) -}}
+      {{- end -}}
+      {{- $sectionName := "" -}}
+      {{- with (.Params.categories | default slice) -}}
+        {{- if gt (len .) 0 -}}
+          {{- $sectionName = trim (printf "%v" (index . 0)) "\n\r\t " -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if and (not $sectionName) .Parent -}}
+        {{- $sectionName = trim .Parent.Title "\n\r\t " -}}
+      {{- end -}}
+      {{- with $sectionName -}}
+        {{- $entity = merge $entity (dict "articleSection" .) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if $siteTitle -}}
+      {{- $entity = merge $entity (dict "isPartOf" (dict "@type" "WebSite" "name" $siteTitle "url" $siteURL)) -}}
+    {{- end -}}
+  {{- else -}}
+    {{- $schemaType := cond (eq (lower .Layout) "landing") "WebPage" "CollectionPage" -}}
+    {{- if and (eq .Type "book") .IsSection (not .IsHome) -}}
+      {{- $schemaType = "Book" -}}
+    {{- end -}}
+    {{- $entity = dict
+      "@type" $schemaType
+      "name" $title
+      "url" $pageURL
+      "inLanguage" $lang
+      "publisher" $publisher
+    -}}
+    {{- with $desc }}{{ $entity = merge $entity (dict "description" .) }}{{ end -}}
+    {{- with $image }}{{ $entity = merge $entity (dict "image" .) }}{{ end -}}
+    {{- if not $modified.IsZero -}}
+      {{- $entity = merge $entity (dict "dateModified" ($modified.Format "2006-01-02T15:04:05-07:00")) -}}
+    {{- end -}}
+    {{- if $siteTitle -}}
+      {{- $entity = merge $entity (dict "isPartOf" (dict "@type" "WebSite" "name" $siteTitle "url" $siteURL)) -}}
+    {{- end -}}
+  {{- end -}}
+
+  {{- if gt (len $about) 0 -}}
+    {{- $entity = merge $entity (dict "about" $about) -}}
+  {{- end -}}
+
+  {{- /* Always emit BreadcrumbList rooted at XWorkTech home -> sub-site -> ancestors -> page. */ -}}
+  {{- $rootURL := cond (eq .Site.Language.Lang "en") "https://xworktech.com/en/" "https://xworktech.com/" -}}
+  {{- $bcItems := slice (dict "@type" "ListItem" "position" 1 "name" "XWorkTech" "item" $rootURL) -}}
+  {{- $seenURLs := dict $rootURL true -}}
+  {{- range .Ancestors.Reverse -}}
+    {{- $ancHTML := partial "content/published-html.html" . -}}
+    {{- $ancURL := .Permalink -}}
+    {{- with $ancHTML }}{{ $ancURL = .Permalink }}{{ end -}}
+    {{- $ancName := trim (or .LinkTitle .Title .Site.Title) "\n\r\t " -}}
+    {{- if and $ancName $ancURL (not (index $seenURLs $ancURL)) -}}
+      {{- $seenURLs = merge $seenURLs (dict $ancURL true) -}}
+      {{- $bcItems = $bcItems | append (dict "@type" "ListItem" "position" (add (len $bcItems) 1) "name" $ancName "item" $ancURL) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and $title $pageURL (not (index $seenURLs $pageURL)) -}}
+    {{- $bcItems = $bcItems | append (dict "@type" "ListItem" "position" (add (len $bcItems) 1) "name" $title "item" $pageURL) -}}
+  {{- end -}}
+
+  {{- $graph := slice $entity -}}
+  {{- if ge (len $bcItems) 2 -}}
+    {{- $graph = $graph | append (dict "@type" "BreadcrumbList" "itemListElement" $bcItems) -}}
+  {{- end -}}
+
+  {{- $doc := dict "@context" "https://schema.org" "@graph" $graph -}}
+<script type="application/ld+json">{{ $doc | jsonify | safeJS }}</script>
+{{ end -}}

@@ -83,8 +83,8 @@ taxonomies:
 
 outputs:
   home: [HTML, markdown, LLMS, NAVJSON]
-  section: [HTML, markdown, print]
-  page: [HTML, markdown, print]
+  section: [HTML, markdown]
+  page: [HTML, markdown]
 
 module:
   hugoVersion:

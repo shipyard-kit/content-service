@@ -330,6 +330,21 @@ def verify_no_ad_leakage(root: Path, ebooks_report: dict | None = None):
     print(f"Verified zero ad leakage across {len(seen)} docs/index/shelf HTML files")
 
 
+
+def verify_no_double_prefix(root: Path):
+    """Fail build if any HTML references double-mounted /docs/docs/, /ebooks/ebooks/, or /blogs/blogs/ paths."""
+    pattern = re.compile(r"(?:docs/docs|ebooks/ebooks|blogs/blogs)/")
+    violations: list[str] = []
+    for html_file in sorted(root.rglob("*.html")):
+        text = html_file.read_text(encoding="utf-8", errors="ignore")
+        if pattern.search(text):
+            violations.append(str(html_file.relative_to(root)))
+    if violations:
+        sample = "\n".join(violations[:20])
+        raise SystemExit(f"Double-prefix path detected in {len(violations)} HTML files:\n{sample}")
+    print("Verified zero double-prefix (/docs/docs/, /ebooks/ebooks/, /blogs/blogs/) references")
+
+
 def verify_cf_quotas(root: Path):
     total_files = 0
     oversized = []
@@ -449,6 +464,7 @@ if __name__ == "__main__":
         verify_ebooks(args.bundle, data["ebooks"], args.require_full_parity)
         verify_ebook_pdfs(args.bundle, data["ebooks"])
     verify_no_ad_leakage(args.bundle, data.get("ebooks"))
+    verify_no_double_prefix(args.bundle)
     verify_cf_quotas(args.bundle)
     fix_offline_search_indexes(args.bundle)
     normalize_sitemap_locs(args.bundle)
