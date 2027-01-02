@@ -505,8 +505,13 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     "/blogs/zh/": "/blogs/",
     "/ebooks/zh": "/ebooks/",
     "/ebooks/zh/": "/ebooks/",
+    "/docs/ebooks": "/ebooks/",
+    "/docs/ebooks/": "/ebooks/",
+    "/docs/docs/icons/logo.svg": "/docs/icons/logo.svg",
+    "/ebooks/ebooks/icons/logo.svg": "/ebooks/icons/logo.svg",
+    "/blogs/blogs/icons/logo.svg": "/blogs/icons/logo.svg",
   };
-  app.on(["GET", "HEAD"], ["/docs", "/blogs", "/ebooks", "/docs/zh", "/docs/zh/", "/blogs/zh", "/blogs/zh/", "/ebooks/zh", "/ebooks/zh/"], (c, next) => {
+  app.on(["GET", "HEAD"], Object.keys(canonicalHomeRedirects), (c, next) => {
     const reqUrl = new URL(c.req.url);
     const target = canonicalHomeRedirects[reqUrl.pathname];
     if (!target) {
@@ -514,6 +519,24 @@ export function createApp(deps: ContentEdgeDeps = {}) {
     }
     return redirect(`${target}${reqUrl.search}`, 301);
   });
+
+  // Redirect legacy Hugo print views (/_print/*) to their canonical HTML pages
+  // to eliminate duplicate content and AI crawler 4xx noise.
+  const handlePrintRedirect = (c: Context<{ Bindings: ContentEdgeEnv }>) => {
+    const reqUrl = new URL(c.req.url);
+    const legacyTarget = resolveLegacyDocRedirect(reqUrl.pathname);
+    if (legacyTarget) {
+      return redirect(legacyTarget + reqUrl.search, 301);
+    }
+    const rewritten = reqUrl.pathname.replace(/^\/docs\/_print(?=\/|$)/, "/docs");
+    const cleanPath = normalizeContentPath(rewritten);
+    if (!cleanPath) {
+      return unavailable("Invalid redirect path", 400);
+    }
+    const target = cleanPath.endsWith("/") ? cleanPath : `${cleanPath}/`;
+    return redirect(`${target}${reqUrl.search}`, 301);
+  };
+  app.on(["GET", "HEAD"], ["/docs/_print", "/docs/_print/", "/docs/_print/*"], handlePrintRedirect);
 
   app.on(["GET", "HEAD"], "/docs", (c) => serveStaticFromPages(c));
   app.on(["GET", "HEAD"], "/docs/*", (c) => {

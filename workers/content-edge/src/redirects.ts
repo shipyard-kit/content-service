@@ -2,6 +2,9 @@
 // Maps legacy /docs/* and archived /blogs/* paths (including UTF-8 slugs and .zh routes) to canonical 301 targets.
 export const LEGACY_DOC_REDIRECTS: Record<string, string> = {
   "/blogs/00-global/essays/README/": "/blogs/00-global/",
+  "/blogs/04-infra-platform/apisix/README/": "/blogs/04-infra-platform/",
+  "/blogs/tags/acceptance/": "/blogs/tags/",
+  "/docs/ebooks/": "/ebooks/",
   "/blogs/00-global/essays/ai-workspace-evolution/01-birth-and-timeline.zh/": "/blogs/00-global/products/2026-09-22-xworkmate-product-focus.zh/",
   "/blogs/00-global/essays/ai-workspace-evolution/01-birth-and-timeline/": "/blogs/00-global/products/2026-09-22-xworkmate-product-focus.zh/",
   "/blogs/00-global/essays/ai-workspace-evolution/02-openclaw-hermes-bridge.zh/": "/blogs/00-global/products/2026-09-22-xworkmate-product-focus.zh/",

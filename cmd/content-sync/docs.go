@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"bytes"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -400,9 +401,12 @@ func prepareDocBody(repo, lang, out string, ver content.DocVersion, report *docs
 	if rootLang == "" {
 		rootLang = lang
 	}
-	body := rewriteMarkdownDestinations([]byte(ver.Markdown), func(dest string) string {
+	body := rewriteDocMarkdownLinks([]byte(ver.Markdown), func(dest string) string {
 		if strings.HasPrefix(strings.ToLower(dest), "file:") {
-			return "#"
+			return ""
+		}
+		if strings.HasPrefix(dest, "/https://") || strings.HasPrefix(dest, "/http://") {
+			return strings.TrimPrefix(dest, "/")
 		}
 		if strings.HasPrefix(dest, "http://") || strings.HasPrefix(dest, "https://") ||
 			strings.HasPrefix(dest, "mailto:") || strings.HasPrefix(dest, "#") {
@@ -418,6 +422,9 @@ func prepareDocBody(repo, lang, out string, ver content.DocVersion, report *docs
 		ext := strings.ToLower(path.Ext(u.Path))
 		if ext == ".md" || ext == ".mdx" {
 			return resolveDocSiblingURL(repo, docsRoot, rootLang, srcAbs, dest)
+		}
+		if isUnpublishedSourceExt(ext) {
+			return ""
 		}
 		if isWebImageExt(ext) {
 			candidates := []string{filepath.Clean(filepath.Join(filepath.Dir(srcAbs), filepath.FromSlash(u.Path)))}
@@ -527,16 +534,16 @@ func resolveDocSiblingURL(repo, docsRoot, lang, source, destination string) stri
 			}
 		}
 		if err != nil {
-			return destination
+			return ""
 		}
 	}
 	rel, err := filepath.Rel(targetRoot, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return destination
+		return ""
 	}
 	parts := strings.SplitN(filepath.ToSlash(rel), "/", 2)
 	if len(parts) != 2 || parts[0] == "en" || parts[0] == "zh" || strings.HasPrefix(parts[0], ".") {
-		return destination
+		return ""
 	}
 	meta, _, _ := splitFrontMatter(raw)
 	slug := strings.TrimSuffix(parts[1], path.Ext(parts[1]))
@@ -833,4 +840,69 @@ func isInternalDocMetaPage(slugs ...string) bool {
 		}
 	}
 	return false
+}
+
+var nestedImageLinkRe = regexp.MustCompile(`\[(!\[[^\]\n]*\]\([^)\n]+\))\]\([ \t]*(<[^>\n]+>|[^\s)]+)([ \t]+(?:"[^"\n]*"|'[^'\n]*'))?[ \t]*\)`)
+
+func isUnpublishedSourceExt(ext string) bool {
+	switch ext {
+	case ".py", ".sh", ".go", ".sql", ".yml", ".yaml", ".toml", ".json",
+		".ts", ".tsx", ".js", ".jsx", ".tf", ".hcl", ".conf", ".cfg", ".ini", ".mk":
+		return true
+	default:
+		return false
+	}
+}
+
+// rewriteDocMarkdownLinks resolves both nested image-wrapped links
+// ([![alt](img)](target.md)) and regular Markdown/HTML links while preserving
+// fenced code blocks and inline code spans. Unresolved links (resolve == "")
+// are cleanly unwrapped to readable text so published /docs/ pages emit zero
+// relative .md/.py 404 hrefs.
+func rewriteDocMarkdownLinks(body []byte, resolve func(string) string) []byte {
+	// Pass 1: unwrap or rewrite nested image-wrapped links outside code fences.
+	lines := bytes.Split(body, []byte("\n"))
+	inFence := false
+	for i, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("```")) || bytes.HasPrefix(trimmed, []byte("~~~")) {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		lines[i] = nestedImageLinkRe.ReplaceAllFunc(line, func(match []byte) []byte {
+			sub := nestedImageLinkRe.FindSubmatch(match)
+			if len(sub) < 3 {
+				return match
+			}
+			innerImg := sub[1]
+			rawDest := string(sub[2])
+			dest := strings.TrimSuffix(strings.TrimPrefix(rawDest, "<"), ">")
+			resolved := resolve(dest)
+			if resolved == "" {
+				return innerImg
+			}
+			if resolved == dest {
+				return match
+			}
+			if strings.HasPrefix(rawDest, "<") {
+				resolved = "<" + resolved + ">"
+			}
+			var buf bytes.Buffer
+			buf.WriteByte('[')
+			buf.Write(innerImg)
+			buf.WriteString("](")
+			buf.WriteString(resolved)
+			if len(sub) >= 4 {
+				buf.Write(sub[3])
+			}
+			buf.WriteByte(')')
+			return buf.Bytes()
+		})
+	}
+	body = bytes.Join(lines, []byte("\n"))
+	// Pass 2: Goldmark-aware standard link & image rewrite (skips code blocks/spans).
+	return rewriteLinks(body, resolve)
 }

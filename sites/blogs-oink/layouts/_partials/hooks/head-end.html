@@ -1,23 +1,4 @@
-{{- if and (eq .Type "blog") (or .IsPage .IsHome) -}}
-  {{- $schema := dict "@context" "https://schema.org" "url" .Permalink "inLanguage" .Site.Language.Locale -}}
-  {{- if .IsPage -}}
-    {{- $schema = merge $schema (dict
-      "@type" "BlogPosting"
-      "headline" .Title
-      "description" .Description
-      "mainEntityOfPage" .Permalink
-      "datePublished" (.Date.Format "2006-01-02")
-      "publisher" (dict "@type" "Organization" "name" .Site.Title)) -}}
-    {{- with .Params.author -}}
-      {{- if eq (printf "%T" .) "string" -}}
-        {{- $schema = merge $schema (dict "author" (dict "@type" "Person" "name" .)) -}}
-      {{- end -}}
-    {{- end -}}
-  {{- else -}}
-    {{- $schema = merge $schema (dict "@type" "Blog" "name" .Title "description" .Description) -}}
-  {{- end -}}
-<script type="application/ld+json">{{ $schema | jsonify | safeJS }}</script>
-{{- end -}}
+{{- /* JSON-LD structured data is emitted once by layouts/_partials/schema.html. */ -}}
 {{- with site.Params.analyticsga4id }}
 <script async src="https://www.googletagmanager.com/gtag/js?id={{ . }}"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','{{ . }}');</script>
